@@ -36,6 +36,20 @@ void main() {
     expect(animatedHeights, isNot(equals(initialHeights)));
   });
 
+  testWidgets('home exposes the Online music category', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const PraiseTunesApp());
+    await _pumpUi(tester);
+
+    expect(find.text('Online'), findsOneWidget);
+
+    await tester.tap(find.text('Online'));
+    await _pumpUi(tester);
+
+    expect(find.textContaining('Could not load online music:'), findsOneWidget);
+  });
+
   testWidgets('search filters songs and playlists can be created', (
     WidgetTester tester,
   ) async {

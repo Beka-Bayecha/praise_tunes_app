@@ -18,6 +18,15 @@ Import audio from the **Library** tab. Demo entries are for browsing; import an
 audio file to play it. Use the top-right controls for sound settings, the sleep
 timer, and the queue. Playlist actions are available from the song options menu.
 
+## Online music
+
+Run `supabase/online_music_access.sql` in the Supabase SQL Editor to let the app
+read published songs and artist names and stream published audio from the
+`music` storage bucket. Songs that use `external_audio_url` must point to a
+direct HTTPS audio stream; video or web-page URLs are not streamable audio.
+The Online category also searches Audius for streamable tracks and resolves
+their stream URL when playback starts.
+
 ## Run
 
 ```shell

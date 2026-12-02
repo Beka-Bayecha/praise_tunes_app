@@ -45,7 +45,20 @@ class AlbumArtwork extends StatelessWidget {
             ),
           ),
         ),
-        if (song.artworkPath case final artworkPath?)
+        if (song.artworkUrl case final artworkUrl?)
+          Positioned.fill(
+            child: Image.network(
+              artworkUrl,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) => Center(
+                child: Text(
+                  song.icon,
+                  style: TextStyle(fontSize: (width * 0.24).clamp(38, 84)),
+                ),
+              ),
+            ),
+          )
+        else if (song.artworkPath case final artworkPath?)
           Positioned.fill(
             child: Image.file(
               File(artworkPath),
@@ -83,7 +96,7 @@ class AlbumArtwork extends StatelessWidget {
             ),
           ),
         ),
-        if (song.artworkPath == null)
+        if (song.artworkPath == null && song.artworkUrl == null)
           Center(
             child: Text(
               song.icon,

@@ -6,12 +6,14 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../app/localized_text.dart';
 import '../app/theme.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../services/audio_service.dart';
+import '../services/audius_service.dart';
 import '../services/music_library_service.dart';
 import '../services/reminder_service.dart';
 import '../widgets/album_artwork.dart';
@@ -42,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<String> _favorites = {};
   final List<Playlist> _playlists = [];
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _audiusSearchController = TextEditingController(
+    text: 'gospel worship',
+  );
+  final AudiusService _audiusService = AudiusService();
   MusicPlayerService? _audio;
   Timer? _sleepTimer;
   Timer? _sleepTicker;
@@ -54,9 +60,13 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _openPlaylistId;
   String? _profileName;
   bool _isLoadingLibrary = true;
+  bool _isLoadingOnline = false;
+  bool _isSearchingAudius = false;
   bool _isScanningDeviceMusic = false;
   bool _isLocalProfileActive = false;
   String? _deviceLibraryError;
+  String? _onlineError;
+  String? _audiusError;
   String? _lastAppearanceSongId;
 
   @override
@@ -70,6 +80,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _audiusSearchController.dispose();
+    _audiusService.dispose();
     _sleepTimer?.cancel();
     _sleepTicker?.cancel();
     _audio?.removeListener(_refreshAudio);
@@ -134,6 +146,10 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
 
+      // Fetch published online songs before restoring favorites so that
+      // favorites saved for Supabase songs can be matched as well.
+      await _loadOnlineSongs();
+
       final savedFavorites = prefs.getStringList(_favoritesKey) ?? [];
       for (final favorite in savedFavorites) {
         final song = _songs.where(
@@ -159,6 +175,157 @@ class _HomeScreenState extends State<HomeScreen> {
       await _scanDeviceMusic(silent: true);
     }
     if (mounted) await _restoreLastPlayback();
+  }
+
+  /// Loads published songs from Supabase and merges them into the library.
+  /// Local/device songs remain stored locally; online songs are fetched again
+  /// when the app starts so newly published tracks can appear automatically.
+  Future<void> _loadOnlineSongs() async {
+    if (_isLoadingOnline) return;
+    if (mounted) {
+      setState(() {
+        _isLoadingOnline = true;
+        _onlineError = null;
+      });
+    }
+
+    try {
+      final rows = await Supabase.instance.client
+          .from('songs')
+          .select('*, artists(name)')
+          .eq('is_published', true)
+          .order('created_at', ascending: false);
+
+      final artworkUrls = await Future.wait(rows.map(_onlineArtworkUrl));
+      final onlineSongs = <Song>[];
+
+      for (var index = 0; index < rows.length; index++) {
+        final row = rows[index];
+        final audioPath = row['audio_path']?.toString().trim();
+        final externalAudioUrl = row['external_audio_url']?.toString().trim();
+        final hasStorageAudio = audioPath != null && audioPath.isNotEmpty;
+        final hasExternalAudio =
+            externalAudioUrl != null && externalAudioUrl.isNotEmpty;
+
+        final artistData = row['artists'];
+        String artistName = 'Unknown artist';
+        if (artistData is Map && artistData['name'] != null) {
+          artistName = artistData['name'].toString();
+        } else if (artistData is List && artistData.isNotEmpty) {
+          final firstArtist = artistData.first;
+          if (firstArtist is Map && firstArtist['name'] != null) {
+            artistName = firstArtist['name'].toString();
+          }
+        }
+
+        onlineSongs.add(
+          Song(
+            supabaseId: row['id']?.toString(),
+            title: row['title']?.toString() ?? 'Untitled song',
+            artist: artistName,
+            category: 'Gospel',
+            icon: '🎵',
+            artworkUrl: artworkUrls[index],
+            audioPath: hasStorageAudio ? audioPath : null,
+            externalAudioUrl: hasExternalAudio ? externalAudioUrl : null,
+            source:
+                row['source']?.toString() ??
+                (hasStorageAudio ? 'upload' : 'external'),
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _songs.removeWhere(
+          (song) => song.isSupabaseMusic || song.isExternalMusic,
+        );
+        for (final song in onlineSongs) {
+          _songs.removeWhere((existing) => existing.id == song.id);
+          _songs.add(song);
+        }
+        _onlineError = null;
+      });
+      debugPrint('Loaded ${onlineSongs.length} published songs from Supabase.');
+    } catch (error) {
+      debugPrint('Could not load online songs from Supabase: $error');
+      if (mounted) {
+        final errorMessage = error.toString();
+        final displayMessage =
+            errorMessage.contains('permission denied for table songs')
+            ? 'Supabase is denying public song reads. Apply the online music '
+                  'access SQL in supabase/online_music_access.sql.'
+            : 'Could not load online music: $errorMessage';
+        setState(() => _onlineError = displayMessage);
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingOnline = false);
+    }
+  }
+
+  Future<void> _searchAudius({String? query}) async {
+    final searchTerm = (query ?? _audiusSearchController.text).trim();
+    if (searchTerm.isEmpty || _isSearchingAudius) return;
+
+    if (mounted) {
+      setState(() {
+        _isSearchingAudius = true;
+        _audiusError = null;
+      });
+    }
+
+    try {
+      final audiusSongs = await _audiusService.searchTracks(searchTerm);
+      if (!mounted) return;
+
+      setState(() {
+        _songs.removeWhere((song) => song.isAudiusMusic);
+        _songs.addAll(audiusSongs);
+        if (audiusSongs.isEmpty) {
+          _audiusError = 'No streamable Audius tracks matched that search.';
+        }
+      });
+    } catch (error) {
+      debugPrint('Could not search Audius: $error');
+      if (mounted) {
+        setState(() => _audiusError = 'Audius search failed: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _isSearchingAudius = false);
+    }
+  }
+
+  Future<String?> _onlineArtworkUrl(Map<String, dynamic> row) async {
+    for (final field in [
+      'artwork_url',
+      'album_art_url',
+      'cover_art_url',
+      'album_artwork_url',
+    ]) {
+      final value = row[field]?.toString().trim();
+      if (value != null && value.isNotEmpty) return value;
+    }
+
+    for (final field in ['artwork_path', 'album_art_path', 'cover_art_path']) {
+      final path = row[field]?.toString().trim();
+      if (path == null || path.isEmpty) continue;
+
+      try {
+        return await Supabase.instance.client.storage
+            .from('music')
+            .createSignedUrl(path, 86400);
+      } catch (error) {
+        debugPrint('Could not load artwork for online song: $error');
+        return null;
+      }
+    }
+
+    return null;
+  }
+
+  void _selectHomeFilter(String filter) {
+    setState(() => _homeFilter = filter);
+    if (filter == 'Online') unawaited(_loadOnlineSongs());
   }
 
   Future<void> _restoreLastPlayback() async {
@@ -273,13 +440,21 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playSong(Song song, {List<Song>? fromQueue}) async {
-    if (song.path == null) {
-      _showMessage('Import an audio file to play this song.');
+    if (!song.isLocal &&
+        !song.isSupabaseMusic &&
+        !song.isExternalMusic &&
+        !song.isAudiusMusic) {
+      _showMessage('This song has no playable audio source.');
       return;
     }
     try {
       final service = _ensureAudio();
-      await service.playSongs(fromQueue ?? _songs, song);
+      final songsToPlay =
+          fromQueue ??
+          (song.isAudiusMusic
+              ? _songs.where((queuedSong) => queuedSong.isAudiusMusic).toList()
+              : _songs);
+      await service.playSongs(songsToPlay, song);
       if (!mounted) return;
       await _openPlayerScreen();
     } catch (error) {
@@ -639,9 +814,21 @@ class _HomeScreenState extends State<HomeScreen> {
             )
             .toList(),
       'On device' => _songs.where((song) => song.path != null).toList(),
+      'Online' =>
+        _songs
+            .where(
+              (song) =>
+                  song.isSupabaseMusic ||
+                  song.isExternalMusic ||
+                  song.isAudiusMusic,
+            )
+            .toList(),
       _ => _songs,
     };
-    final featuredSongs = visibleSongs.isEmpty && _homeFilter != 'On device'
+    final featuredSongs =
+        visibleSongs.isEmpty &&
+            _homeFilter != 'On device' &&
+            _homeFilter != 'Online'
         ? _songs
         : visibleSongs;
     final cardWidth = (MediaQuery.sizeOf(context).width - 72)
@@ -706,55 +893,145 @@ class _HomeScreenState extends State<HomeScreen> {
           height: 42,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            children: ['All', 'Popular', 'Ethiopian', 'On device'].map((
-              filter,
-            ) {
-              final selected = _homeFilter == filter;
-              return Padding(
-                padding: const EdgeInsets.only(right: 9),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(22),
-                  onTap: () => setState(() => _homeFilter = filter),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOut,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    decoration: BoxDecoration(
-                      color: selected ? AppTheme.primary : AppTheme.surface,
+            children: ['All', 'Popular', 'Ethiopian', 'On device', 'Online']
+                .map((filter) {
+                  final selected = _homeFilter == filter;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 9),
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(
-                        color: selected
-                            ? AppTheme.primary
-                            : Colors.white.withValues(alpha: 0.07),
+                      onTap: () => _selectHomeFilter(filter),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOut,
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                        decoration: BoxDecoration(
+                          color: selected ? AppTheme.primary : AppTheme.surface,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: selected
+                                ? AppTheme.primary
+                                : Colors.white.withValues(alpha: 0.07),
+                          ),
+                          boxShadow: selected
+                              ? [
+                                  BoxShadow(
+                                    color: AppTheme.primary.withValues(
+                                      alpha: 0.24,
+                                    ),
+                                    blurRadius: 15,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          filter,
+                          style: TextStyle(
+                            color: selected ? Colors.white : Colors.white60,
+                            fontSize: 12,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
                       ),
-                      boxShadow: selected
-                          ? [
-                              BoxShadow(
-                                color: AppTheme.primary.withValues(alpha: 0.24),
-                                blurRadius: 15,
-                                offset: const Offset(0, 4),
-                              ),
-                            ]
-                          : null,
                     ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      filter,
-                      style: TextStyle(
-                        color: selected ? Colors.white : Colors.white60,
-                        fontSize: 12,
-                        fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
+                  );
+                })
+                .toList(),
           ),
         ),
         const SizedBox(height: 25),
+        if (_homeFilter == 'Online')
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Search Audius',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _audiusSearchController,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (query) =>
+                      unawaited(_searchAudius(query: query)),
+                  decoration: InputDecoration(
+                    hintText: 'Song, artist, or worship style',
+                    suffixIcon: IconButton(
+                      tooltip: 'Search Audius',
+                      onPressed: _isSearchingAudius
+                          ? null
+                          : () => unawaited(_searchAudius()),
+                      icon: _isSearchingAudius
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ),
+                if (_audiusError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _audiusError!,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (_homeFilter == 'Online' &&
+            (_isLoadingOnline || _onlineError != null))
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: _isLoadingOnline
+                ? const Row(
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 12),
+                      Text('Loading online songs…'),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      const Icon(Icons.cloud_off_rounded),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          _onlineError!,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => unawaited(_loadOnlineSongs()),
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+          ),
         if (_isScanningDeviceMusic)
           Container(
             margin: const EdgeInsets.only(bottom: 16),
@@ -865,7 +1142,16 @@ class _HomeScreenState extends State<HomeScreen> {
           () => setState(() => _selectedTab = 2),
         ),
         const SizedBox(height: 12),
-        if (featuredSongs.isEmpty)
+        if (featuredSongs.isEmpty &&
+            _homeFilter == 'Online' &&
+            _onlineError == null &&
+            !_isLoadingOnline)
+          _emptyState(
+            Icons.library_music_outlined,
+            'No published online songs yet',
+            'Published songs will appear here when available.',
+          )
+        else if (featuredSongs.isEmpty)
           _emptyState(
             Icons.library_music_outlined,
             'No local tracks yet',
@@ -897,12 +1183,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ..._playlists.take(3).map(_playlistPreview),
         const SizedBox(height: 22),
         _sectionHeading(
-          _homeFilter == 'On device' ? 'On this device' : 'Recently added',
+          _homeFilter == 'On device'
+              ? 'On this device'
+              : _homeFilter == 'Online'
+              ? 'Online songs'
+              : 'Recently added',
           'Library',
           () => setState(() => _selectedTab = 1),
         ),
         const SizedBox(height: 10),
-        ...visibleSongs.take(3).map(_songTile),
+        ...(_homeFilter == 'Online' ? visibleSongs : visibleSongs.take(3)).map(
+          _songTile,
+        ),
       ],
     );
   }
