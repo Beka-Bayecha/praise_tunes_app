@@ -664,7 +664,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
 
   Future<void> _openEqualizer() async {
-    Navigator.pop(context);
     await widget.onOpenEqualizer();
   }
 
@@ -975,7 +974,14 @@ class _AppearanceCard extends StatelessWidget {
                   height: 24,
                   margin: const EdgeInsets.all(7),
                   decoration: BoxDecoration(
-                    color: preset.accent,
+                    color: preset.highlight == null ? preset.accent : null,
+                    gradient: preset.highlight == null
+                        ? null
+                        : LinearGradient(
+                            colors: [preset.accent, preset.highlight!],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
                     shape: BoxShape.circle,
                   ),
                   child: selected

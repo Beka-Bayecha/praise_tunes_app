@@ -122,11 +122,12 @@ class MainActivity : AudioServiceActivity() {
                     ?: "Unknown Artist"
                 val album = it.getString(albumColumn)
                     ?.takeIf { value -> value.isNotBlank() }
-                    ?: "Music"
+                    ?: "Unknown album"
                 songs.add(
                     mapOf(
                         "title" to title,
                         "artist" to artist,
+                        "album" to album,
                         "category" to album,
                         "icon" to "♫",
                         "path" to ContentUris.withAppendedId(

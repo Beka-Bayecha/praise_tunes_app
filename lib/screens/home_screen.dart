@@ -13,7 +13,6 @@ import '../app/theme.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../services/audio_service.dart';
-import '../services/audius_service.dart';
 import '../services/music_library_service.dart';
 import '../services/reminder_service.dart';
 import '../widgets/album_artwork.dart';
@@ -44,16 +43,12 @@ class _HomeScreenState extends State<HomeScreen> {
   final Set<String> _favorites = {};
   final List<Playlist> _playlists = [];
   final TextEditingController _searchController = TextEditingController();
-  final TextEditingController _audiusSearchController = TextEditingController(
-    text: 'gospel worship',
-  );
-  final AudiusService _audiusService = AudiusService();
   MusicPlayerService? _audio;
   Timer? _sleepTimer;
   Timer? _sleepTicker;
   Duration? _sleepRemaining;
   int _selectedTab = 0;
-  String _homeFilter = 'All';
+  String _myMusicSection = 'Tracks';
   String _searchText = '';
   String _selectedCategory = 'All styles';
   String _sortBy = 'Recently added';
@@ -61,12 +56,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _profileName;
   bool _isLoadingLibrary = true;
   bool _isLoadingOnline = false;
-  bool _isSearchingAudius = false;
   bool _isScanningDeviceMusic = false;
   bool _isLocalProfileActive = false;
   String? _deviceLibraryError;
   String? _onlineError;
-  String? _audiusError;
   String? _lastAppearanceSongId;
 
   @override
@@ -80,8 +73,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _searchController.dispose();
-    _audiusSearchController.dispose();
-    _audiusService.dispose();
     _sleepTimer?.cancel();
     _sleepTicker?.cancel();
     _audio?.removeListener(_refreshAudio);
@@ -196,16 +187,18 @@ class _HomeScreenState extends State<HomeScreen> {
           .eq('is_published', true)
           .order('created_at', ascending: false);
 
-      final artworkUrls = await Future.wait(rows.map(_onlineArtworkUrl));
+      final playableRows = rows.where((row) {
+        final audioPath = row['audio_path']?.toString().trim();
+        return audioPath != null && audioPath.isNotEmpty;
+      }).toList();
+      final artworkUrls = await Future.wait(
+        playableRows.map(_onlineArtworkUrl),
+      );
       final onlineSongs = <Song>[];
 
-      for (var index = 0; index < rows.length; index++) {
-        final row = rows[index];
+      for (var index = 0; index < playableRows.length; index++) {
+        final row = playableRows[index];
         final audioPath = row['audio_path']?.toString().trim();
-        final externalAudioUrl = row['external_audio_url']?.toString().trim();
-        final hasStorageAudio = audioPath != null && audioPath.isNotEmpty;
-        final hasExternalAudio =
-            externalAudioUrl != null && externalAudioUrl.isNotEmpty;
 
         final artistData = row['artists'];
         String artistName = 'Unknown artist';
@@ -226,20 +219,16 @@ class _HomeScreenState extends State<HomeScreen> {
             category: 'Gospel',
             icon: '🎵',
             artworkUrl: artworkUrls[index],
-            audioPath: hasStorageAudio ? audioPath : null,
-            externalAudioUrl: hasExternalAudio ? externalAudioUrl : null,
-            source:
-                row['source']?.toString() ??
-                (hasStorageAudio ? 'upload' : 'external'),
+            album: row['album']?.toString(),
+            audioPath: audioPath,
+            source: row['source']?.toString() ?? 'upload',
           ),
         );
       }
 
       if (!mounted) return;
       setState(() {
-        _songs.removeWhere(
-          (song) => song.isSupabaseMusic || song.isExternalMusic,
-        );
+        _songs.removeWhere((song) => song.isSupabaseMusic);
         for (final song in onlineSongs) {
           _songs.removeWhere((existing) => existing.id == song.id);
           _songs.add(song);
@@ -260,38 +249,6 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoadingOnline = false);
-    }
-  }
-
-  Future<void> _searchAudius({String? query}) async {
-    final searchTerm = (query ?? _audiusSearchController.text).trim();
-    if (searchTerm.isEmpty || _isSearchingAudius) return;
-
-    if (mounted) {
-      setState(() {
-        _isSearchingAudius = true;
-        _audiusError = null;
-      });
-    }
-
-    try {
-      final audiusSongs = await _audiusService.searchTracks(searchTerm);
-      if (!mounted) return;
-
-      setState(() {
-        _songs.removeWhere((song) => song.isAudiusMusic);
-        _songs.addAll(audiusSongs);
-        if (audiusSongs.isEmpty) {
-          _audiusError = 'No streamable Audius tracks matched that search.';
-        }
-      });
-    } catch (error) {
-      debugPrint('Could not search Audius: $error');
-      if (mounted) {
-        setState(() => _audiusError = 'Audius search failed: $error');
-      }
-    } finally {
-      if (mounted) setState(() => _isSearchingAudius = false);
     }
   }
 
@@ -321,11 +278,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return null;
-  }
-
-  void _selectHomeFilter(String filter) {
-    setState(() => _homeFilter = filter);
-    if (filter == 'Online') unawaited(_loadOnlineSongs());
   }
 
   Future<void> _restoreLastPlayback() async {
@@ -440,20 +392,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _playSong(Song song, {List<Song>? fromQueue}) async {
-    if (!song.isLocal &&
-        !song.isSupabaseMusic &&
-        !song.isExternalMusic &&
-        !song.isAudiusMusic) {
+    if (!song.isLocal && !song.isSupabaseMusic) {
       _showMessage('This song has no playable audio source.');
       return;
     }
     try {
       final service = _ensureAudio();
-      final songsToPlay =
-          fromQueue ??
-          (song.isAudiusMusic
-              ? _songs.where((queuedSong) => queuedSong.isAudiusMusic).toList()
-              : _songs);
+      final songsToPlay = fromQueue ?? _songs;
       await service.playSongs(songsToPlay, song);
       if (!mounted) return;
       await _openPlayerScreen();
@@ -470,8 +415,9 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (_) => PlayerScreen(
           service: service,
-          isFavorite: _favorites.contains(song.id),
-          onFavorite: () => _toggleFavorite(song),
+          onFavorite: _toggleFavorite,
+          isFavoriteForSong: (candidate) => _favorites.contains(candidate.id),
+          onEqualizer: _showEqualizer,
           onSleepTimer: _chooseSleepTimer,
           onQueue: _showQueue,
         ),
@@ -649,33 +595,27 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          appearance: widget.appearance,
-          supportsDeviceScan: MusicLibraryService.supportsAutomaticDeviceScan,
-          isScanningDeviceMusic: _isScanningDeviceMusic,
-          deviceLibraryError: _deviceLibraryError,
-          songCount: _songs.length,
-          onScanDeviceMusic: () => _scanDeviceMusic(),
-          onOpenAppSettings: _openAppPermissionSettings,
-          onOpenEqualizer: _showEqualizer,
-          onOpenSleepTimer: _chooseSleepTimer,
-          onChooseAudioFiles: _importMusic,
-          onPlaybackOptionsChanged: _configurePlayback,
-          onReminderChanged: ({
-            required bool enabled,
-            required TimeOfDay time,
-          }) => ReminderService.configure(enabled: enabled, time: time),
-          onOpenLibrary: () {
-            Navigator.of(context).pop();
-            setState(() => _selectedTab = 1);
-          },
-        ),
-      ),
-    );
-  }
+  Widget _settingsTab() => SettingsScreen(
+    appearance: widget.appearance,
+    supportsDeviceScan: MusicLibraryService.supportsAutomaticDeviceScan,
+    isScanningDeviceMusic: _isScanningDeviceMusic,
+    deviceLibraryError: _deviceLibraryError,
+    songCount: _songs.length,
+    onScanDeviceMusic: () => _scanDeviceMusic(),
+    onOpenAppSettings: _openAppPermissionSettings,
+    onOpenEqualizer: _showEqualizer,
+    onOpenSleepTimer: _chooseSleepTimer,
+    onChooseAudioFiles: _importMusic,
+    onPlaybackOptionsChanged: _configurePlayback,
+    onReminderChanged: ({required bool enabled, required TimeOfDay time}) =>
+        ReminderService.configure(enabled: enabled, time: time),
+    onOpenLibrary: () {
+      setState(() {
+        _selectedTab = 0;
+        _myMusicSection = 'Tracks';
+      });
+    },
+  );
 
   Future<void> _openProfile() async {
     await Navigator.of(context)
@@ -802,35 +742,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _homeTab() {
-    final visibleSongs = switch (_homeFilter) {
-      'Popular' => _songs.take(3).toList(),
-      'Ethiopian' =>
-        _songs
-            .where(
-              (song) =>
-                  song.category.toLowerCase().contains('ethiopian') ||
-                  song.category.toLowerCase().contains('oromo'),
-            )
-            .toList(),
-      'On device' => _songs.where((song) => song.path != null).toList(),
-      'Online' =>
-        _songs
-            .where(
-              (song) =>
-                  song.isSupabaseMusic ||
-                  song.isExternalMusic ||
-                  song.isAudiusMusic,
-            )
-            .toList(),
-      _ => _songs,
-    };
-    final featuredSongs =
-        visibleSongs.isEmpty &&
-            _homeFilter != 'On device' &&
-            _homeFilter != 'Online'
-        ? _songs
-        : visibleSongs;
+  Widget _onlineTab() {
+    final featuredSongs = _songs.where((song) => song.isSupabaseMusic).toList();
     final cardWidth = (MediaQuery.sizeOf(context).width - 72)
         .clamp(270.0, 360.0)
         .toDouble();
@@ -855,7 +768,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'YOUR DAILY SOUNDTRACK',
+                    'LISTEN BEYOND YOUR LIBRARY',
                     style: TextStyle(
                       color: AppTheme.gold,
                       fontSize: 10,
@@ -865,7 +778,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    'Discover music\nmade for you.',
+                    'Find music\nfor your spirit.',
                     style: TextStyle(
                       fontSize: 30,
                       height: 1.05,
@@ -889,112 +802,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 22),
-        SizedBox(
-          height: 42,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: ['All', 'Popular', 'Ethiopian', 'On device', 'Online']
-                .map((filter) {
-                  final selected = _homeFilter == filter;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 9),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(22),
-                      onTap: () => _selectHomeFilter(filter),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOut,
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        decoration: BoxDecoration(
-                          color: selected ? AppTheme.primary : AppTheme.surface,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: selected
-                                ? AppTheme.primary
-                                : Colors.white.withValues(alpha: 0.07),
-                          ),
-                          boxShadow: selected
-                              ? [
-                                  BoxShadow(
-                                    color: AppTheme.primary.withValues(
-                                      alpha: 0.24,
-                                    ),
-                                    blurRadius: 15,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          filter,
-                          style: TextStyle(
-                            color: selected ? Colors.white : Colors.white60,
-                            fontSize: 12,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                })
-                .toList(),
-          ),
-        ),
-        const SizedBox(height: 25),
-        if (_homeFilter == 'Online')
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Search Audius',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _audiusSearchController,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (query) =>
-                      unawaited(_searchAudius(query: query)),
-                  decoration: InputDecoration(
-                    hintText: 'Song, artist, or worship style',
-                    suffixIcon: IconButton(
-                      tooltip: 'Search Audius',
-                      onPressed: _isSearchingAudius
-                          ? null
-                          : () => unawaited(_searchAudius()),
-                      icon: _isSearchingAudius
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.search_rounded),
-                    ),
-                  ),
-                ),
-                if (_audiusError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _audiusError!,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        if (_homeFilter == 'Online' &&
-            (_isLoadingOnline || _onlineError != null))
+        if (_isLoadingOnline || _onlineError != null)
           Container(
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.all(14),
@@ -1031,57 +839,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-          ),
-        if (_isScanningDeviceMusic)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.surface,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Row(
-              children: [
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 12),
-                Text(
-                  'Finding music on your device…',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        if (_deviceLibraryError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppTheme.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: AppTheme.primary.withValues(alpha: 0.2),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline_rounded, color: AppTheme.gold),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _deviceLibraryError!,
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _scanDeviceMusic,
-                  child: const Text('Try again'),
-                ),
-              ],
-            ),
           ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
@@ -1137,27 +894,18 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 21),
         _sectionHeading(
-          'Top trending',
-          'See all',
+          'Online tracks',
+          'Search',
           () => setState(() => _selectedTab = 2),
         ),
         const SizedBox(height: 12),
-        if (featuredSongs.isEmpty &&
-            _homeFilter == 'Online' &&
-            _onlineError == null &&
-            !_isLoadingOnline)
+        if (featuredSongs.isEmpty && _onlineError == null && !_isLoadingOnline)
           _emptyState(
             Icons.library_music_outlined,
             'No published online songs yet',
             'Published songs will appear here when available.',
           )
-        else if (featuredSongs.isEmpty)
-          _emptyState(
-            Icons.library_music_outlined,
-            'No local tracks yet',
-            'Scan your device to find music saved on your phone.',
-          )
-        else
+        else if (featuredSongs.isNotEmpty)
           SizedBox(
             height: 252,
             child: ListView.separated(
@@ -1169,32 +917,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         const SizedBox(height: 24),
-        _sectionHeading(
-          'Your playlists',
-          _playlists.isEmpty ? 'Create' : 'See all',
-          _playlists.isEmpty
-              ? _createPlaylist
-              : () => setState(() => _selectedTab = 3),
-        ),
-        const SizedBox(height: 9),
-        if (_playlists.isEmpty)
-          _createPlaylistCard()
-        else
-          ..._playlists.take(3).map(_playlistPreview),
-        const SizedBox(height: 22),
-        _sectionHeading(
-          _homeFilter == 'On device'
-              ? 'On this device'
-              : _homeFilter == 'Online'
-              ? 'Online songs'
-              : 'Recently added',
-          'Library',
-          () => setState(() => _selectedTab = 1),
-        ),
-        const SizedBox(height: 10),
-        ...(_homeFilter == 'Online' ? visibleSongs : visibleSongs.take(3)).map(
-          _songTile,
-        ),
       ],
     );
   }
@@ -1440,7 +1162,8 @@ class _HomeScreenState extends State<HomeScreen> {
         child: InkWell(
           onTap: () {
             setState(() {
-              _selectedTab = 3;
+              _selectedTab = 0;
+              _myMusicSection = 'Playlists';
               _openPlaylistId = playlist.id;
             });
           },
@@ -1500,7 +1223,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   tooltip: context.tr('Open playlist'),
                   onPressed: () {
                     setState(() {
-                      _selectedTab = 3;
+                      _selectedTab = 0;
+                      _myMusicSection = 'Playlists';
                       _openPlaylistId = playlist.id;
                     });
                   },
@@ -1510,6 +1234,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     backgroundColor: AppTheme.primary.withValues(alpha: 0.14),
                   ),
                 ),
+                PopupMenuButton<String>(
+                  tooltip: context.tr('Playlist options'),
+                  onSelected: (action) {
+                    if (action == 'delete') {
+                      unawaited(_deletePlaylist(playlist));
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete playlist'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -1518,84 +1256,211 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _libraryTab() => ListView(
-    padding: const EdgeInsets.all(20),
+  Widget _myMusicTab() => Column(
     children: [
-      _pageTitle('Your library', 'A home for every song you love.'),
-      const SizedBox(height: 22),
-      if (MusicLibraryService.supportsAutomaticDeviceScan)
-        _actionCard(
-          icon: Icons.library_music_rounded,
-          title: _isScanningDeviceMusic
-              ? 'Scanning your device…'
-              : 'Scan this device',
-          subtitle: 'Find music already stored on your phone',
-          onTap: _isScanningDeviceMusic ? null : _scanDeviceMusic,
-        )
-      else
-        _actionCard(
-          icon: Icons.audio_file_rounded,
-          title: 'Choose audio files',
-          subtitle: 'Browse files available to this app',
-          onTap: _importMusic,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              context.tr('My Music'),
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Your collection, all in one place.',
+              style: TextStyle(color: Colors.white60),
+            ),
+          ],
         ),
-      if (_deviceLibraryError != null) ...[
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppTheme.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.primary.withValues(alpha: 0.2)),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline_rounded, color: AppTheme.gold),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _deviceLibraryError!,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+      ),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        child: Row(
+          children: [
+            for (final section in const [
+              'Favorites',
+              'Playlists',
+              'Tracks',
+              'Albums',
+              'Artists',
+              'Folders',
+            ])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(context.tr(section)),
+                  selected: _myMusicSection == section,
+                  onSelected: (_) {
+                    setState(() {
+                      _myMusicSection = section;
+                      if (section != 'Playlists') _openPlaylistId = null;
+                    });
+                  },
                 ),
               ),
-              TextButton(
-                onPressed: _openAppPermissionSettings,
-                child: const Text('Permissions'),
-              ),
-            ],
-          ),
+          ],
         ),
-      ],
-      const SizedBox(height: 22),
-      if (MusicLibraryService.supportsAutomaticDeviceScan)
-        _actionCard(
-          icon: Icons.add_circle_outline,
-          title: 'Choose audio files',
-          subtitle: 'Add files from another folder or cloud drive',
-          onTap: _importMusic,
-        ),
-      const SizedBox(height: 22),
-      _sectionHeading('All songs', '${_songs.length} tracks', () {}),
-      const SizedBox(height: 8),
-      if (_isLoadingLibrary)
-        const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: CircularProgressIndicator(),
-          ),
-        )
-      else if (_songs.isEmpty)
-        _emptyState(
-          Icons.music_off,
-          'Your library is waiting',
-          MusicLibraryService.supportsAutomaticDeviceScan
-              ? 'Scan your device to find music saved on your phone.'
-              : 'Choose audio files to start your library.',
-        )
-      else
-        ..._songs.map(_songTile),
+      ),
+      Expanded(
+        child: switch (_myMusicSection) {
+          'Favorites' => _favoritesTab(),
+          'Playlists' => _playlistsTab(),
+          'Albums' => _albumsTab(),
+          'Artists' => _artistsTab(),
+          'Folders' => _foldersTab(),
+          _ => _libraryTab(),
+        },
+      ),
     ],
   );
+
+  Widget _libraryTab() {
+    final tracks = _songs.where((song) => song.isLocal).toList();
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        _pageTitle('Your tracks', 'Music saved on this device.'),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'All tracks',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ),
+            Text(
+              '${tracks.length} tracks',
+              style: const TextStyle(color: Colors.white60, fontSize: 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_isLoadingLibrary)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (tracks.isEmpty)
+          _emptyState(
+            Icons.music_off,
+            'Your library is waiting',
+            'Tracks saved on this device will appear here.',
+          )
+        else
+          ...tracks.map(_songTile),
+      ],
+    );
+  }
+
+  Map<String, List<Song>> _groupSongs(
+    Iterable<Song> songs,
+    String Function(Song song) groupKey,
+  ) {
+    final groups = <String, List<Song>>{};
+    for (final song in songs) {
+      groups.putIfAbsent(groupKey(song), () => []).add(song);
+    }
+    return groups;
+  }
+
+  Widget _groupedSongsTab({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Map<String, List<Song>> groups,
+    String Function(String key)? labelFor,
+    Widget Function(Song song)? leadingForSong,
+  }) => ListView(
+    padding: const EdgeInsets.all(20),
+    children: [
+      _pageTitle(title, subtitle),
+      const SizedBox(height: 18),
+      if (groups.isEmpty)
+        _emptyState(icon, 'Nothing here yet', 'Add music to see it here.')
+      else
+        ...groups.entries.map(
+          (group) => Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            color: AppTheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: ExpansionTile(
+              leading:
+                  leadingForSong?.call(group.value.first) ??
+                  Icon(icon, color: AppTheme.gold),
+              title: Text(
+                labelFor?.call(group.key) ?? group.key,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                '${group.value.length} ${group.value.length == 1 ? 'track' : 'tracks'}',
+              ),
+              children: group.value.map(_songTile).toList(),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _albumsTab() {
+    final albums = _groupSongs(
+      _songs.where(
+        (song) =>
+            song.isLocal &&
+            song.album?.trim().isNotEmpty == true &&
+            song.album?.toLowerCase() != 'music' &&
+            song.album?.toLowerCase() != 'unknown album',
+      ),
+      (song) => song.album!.trim(),
+    );
+    return _groupedSongsTab(
+      title: 'Albums',
+      subtitle: 'Browse your music by album.',
+      icon: Icons.album_rounded,
+      groups: albums,
+      leadingForSong: (song) =>
+          AlbumArtwork(song: song, width: 48, height: 48, borderRadius: 12),
+    );
+  }
+
+  Widget _artistsTab() {
+    final tracks = _songs.where((song) => song.isLocal);
+    final artists = _groupSongs(
+      tracks,
+      (song) => song.artist.trim().isEmpty ? 'Unknown artist' : song.artist,
+    );
+    return _groupedSongsTab(
+      title: 'Artists',
+      subtitle: 'Browse tracks by artist.',
+      icon: Icons.person_rounded,
+      groups: artists,
+    );
+  }
+
+  Widget _foldersTab() {
+    final tracks = _songs.where((song) => song.isLocal);
+    final folders = _groupSongs(tracks, (song) => File(song.path!).parent.path);
+    return _groupedSongsTab(
+      title: 'Folders',
+      subtitle: 'Browse music by its folder on this device.',
+      icon: Icons.folder_rounded,
+      groups: folders,
+      labelFor: (path) =>
+          path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last,
+    );
+  }
 
   Widget _searchTab() {
     final categories = {
@@ -1806,57 +1671,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 18),
         if (_playlists.isEmpty)
-          _emptyState(
-            Icons.queue_music,
-            'Make it yours',
-            'Create a playlist for every moment.',
-          )
+          _createPlaylistCard()
         else
-          ..._playlists.map(
-            (playlist) => Card(
-              margin: const EdgeInsets.only(bottom: 12),
-              color: AppTheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(19),
-              ),
-              child: ListTile(
-                onTap: () => setState(() => _openPlaylistId = playlist.id),
-                contentPadding: const EdgeInsets.all(12),
-                leading: Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    gradient: LinearGradient(
-                      colors: [
-                        AppTheme.primary,
-                        Color.lerp(AppTheme.primary, Colors.black, 0.45)!,
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  child: Icon(Icons.queue_music, color: AppTheme.gold),
-                ),
-                title: Text.raw(
-                  playlist.name,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text('${playlist.songIds.length} songs'),
-                trailing: PopupMenuButton<String>(
-                  onSelected: (value) {
-                    if (value == 'delete') unawaited(_deletePlaylist(playlist));
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Delete playlist'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          ..._playlists.map(_playlistPreview),
       ],
     );
   }
@@ -1919,23 +1736,6 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height: 5),
       Text(subtitle, style: const TextStyle(color: Colors.white60)),
     ],
-  );
-
-  Widget _actionCard({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback? onTap,
-  }) => Card(
-    color: AppTheme.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-    child: ListTile(
-      onTap: onTap,
-      leading: Icon(icon, color: AppTheme.gold),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-    ),
   );
 
   Widget _emptyState(IconData icon, String title, String subtitle) => Padding(
@@ -2004,7 +1804,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       song: song,
                       width: 48,
                       height: 48,
-                      borderRadius: 14,
+                      circular: true,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -2070,151 +1870,117 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      _homeTab(),
-      _libraryTab(),
-      _searchTab(),
-      _playlistsTab(),
-      _favoritesTab(),
-    ];
+    final pages = [_myMusicTab(), _onlineTab(), _searchTab(), _settingsTab()];
     final remaining = _sleepRemaining;
     return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 72,
-        title: _selectedTab == 0
-            ? InkWell(
-                onTap: _openProfile,
-                borderRadius: BorderRadius.circular(28),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          colors: [
-                            AppTheme.primary,
-                            Color.lerp(AppTheme.primary, Colors.black, 0.45)!,
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.graphic_eq_rounded,
-                        color: Colors.white,
-                        size: 21,
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+      appBar: _selectedTab == 3
+          ? null
+          : AppBar(
+              toolbarHeight: 72,
+              title: _selectedTab == 0
+                  ? InkWell(
+                      onTap: _openProfile,
+                      borderRadius: BorderRadius.circular(28),
+                      child: Row(
                         children: [
-                          Text(
-                            context.tr(
-                              _profileName == null
-                                  ? 'PROFILE & ACCOUNT'
-                                  : _isLocalProfileActive
-                                  ? 'LOCAL PROFILE'
-                                  : 'SIGNED OUT',
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: [
+                                  AppTheme.primary,
+                                  Color.lerp(
+                                    AppTheme.primary,
+                                    Colors.black,
+                                    0.45,
+                                  )!,
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 9,
-                              letterSpacing: 1.4,
-                              fontWeight: FontWeight.bold,
+                            child: const Icon(
+                              Icons.graphic_eq_rounded,
+                              color: Colors.white,
+                              size: 21,
                             ),
                           ),
-                          SizedBox(height: 3),
-                          if (_profileName != null && _isLocalProfileActive)
-                            Text.raw(
-                              _profileName!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          else
-                            Text(
-                              context.tr('Sign in or create account'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  context.tr(
+                                    _profileName == null
+                                        ? 'PROFILE & ACCOUNT'
+                                        : _isLocalProfileActive
+                                        ? 'LOCAL PROFILE'
+                                        : 'SIGNED OUT',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 9,
+                                    letterSpacing: 1.4,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                SizedBox(height: 3),
+                                if (_profileName != null &&
+                                    _isLocalProfileActive)
+                                  Text.raw(
+                                    _profileName!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    context.tr('Sign in or create account'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                              ],
                             ),
+                          ),
                         ],
                       ),
+                    )
+                  : Text(
+                      const ['My Music', 'Online', 'Search'][_selectedTab],
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                  ],
+              actions: [
+                IconButton(
+                  tooltip: remaining == null
+                      ? context.tr('Sleep timer')
+                      : '${context.tr('Sleep timer')} ${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}',
+                  onPressed: _chooseSleepTimer,
+                  icon: Icon(
+                    remaining == null ? Icons.bedtime_outlined : Icons.timer,
+                    color: remaining == null ? null : AppTheme.gold,
+                  ),
                 ),
-              )
-            : Text(
-                const [
-                  'Discover',
-                  'Your library',
-                  'Search',
-                  'Playlists',
-                  'Saved',
-                ][_selectedTab],
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: context.tr('More options'),
-            onSelected: (option) {
-              if (option == 'settings') {
-                _openSettings();
-              } else {
-                _showEqualizer();
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'studio',
-                child: ListTile(
-                  leading: Icon(Icons.tune_rounded),
-                  title: Text('Sound studio'),
-                  dense: true,
+                IconButton(
+                  tooltip: context.tr('Play queue'),
+                  onPressed: _showQueue,
+                  icon: const Icon(Icons.queue_music_rounded),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'settings',
-                child: ListTile(
-                  leading: Icon(Icons.settings_rounded),
-                  title: Text('Settings'),
-                  dense: true,
-                ),
-              ),
-            ],
-            icon: const Icon(Icons.tune_rounded),
-          ),
-          IconButton(
-            tooltip: remaining == null
-                ? context.tr('Sleep timer')
-                : '${context.tr('Sleep timer')} ${remaining.inMinutes}:${(remaining.inSeconds % 60).toString().padLeft(2, '0')}',
-            onPressed: _chooseSleepTimer,
-            icon: Icon(
-              remaining == null ? Icons.bedtime_outlined : Icons.timer,
-              color: remaining == null ? null : AppTheme.gold,
+                const SizedBox(width: 4),
+              ],
             ),
-          ),
-          IconButton(
-            tooltip: context.tr('Play queue'),
-            onPressed: _showQueue,
-            icon: const Icon(Icons.queue_music_rounded),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
       body: AnimatedSwitcher(
         duration: widget.appearance.animationsEnabled
             ? const Duration(milliseconds: 320)
@@ -2268,11 +2034,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       height: 74,
                       selectedIndex: _selectedTab,
                       onDestinationSelected: (index) {
-                        if (index == 5) {
-                          _openSettings();
-                        } else {
-                          setState(() => _selectedTab = index);
-                        }
+                        setState(() => _selectedTab = index);
+                        if (index == 1) unawaited(_loadOnlineSongs());
                       },
                       backgroundColor: Colors.transparent,
                       indicatorColor: Colors.transparent,
@@ -2280,29 +2043,19 @@ class _HomeScreenState extends State<HomeScreen> {
                           NavigationDestinationLabelBehavior.alwaysShow,
                       destinations: [
                         _navigationDestination(
-                          Icons.home_outlined,
-                          Icons.home_rounded,
-                          'Home',
-                        ),
-                        _navigationDestination(
                           Icons.library_music_outlined,
                           Icons.library_music_rounded,
-                          'Library',
+                          'My Music',
+                        ),
+                        _navigationDestination(
+                          Icons.cloud_outlined,
+                          Icons.cloud_rounded,
+                          'Online',
                         ),
                         _navigationDestination(
                           Icons.search_rounded,
                           Icons.search_rounded,
                           'Search',
-                        ),
-                        _navigationDestination(
-                          Icons.queue_music_rounded,
-                          Icons.queue_music_rounded,
-                          'Playlists',
-                        ),
-                        _navigationDestination(
-                          Icons.favorite_border_rounded,
-                          Icons.favorite_rounded,
-                          'Saved',
                         ),
                         _navigationDestination(
                           Icons.settings_outlined,

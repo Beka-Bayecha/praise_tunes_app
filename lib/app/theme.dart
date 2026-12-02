@@ -11,6 +11,7 @@ class AppearancePreset {
     required this.surface,
     required this.accent,
     required this.gradient,
+    this.highlight,
   });
 
   final String id;
@@ -19,6 +20,7 @@ class AppearancePreset {
   final Color surface;
   final Color accent;
   final List<Color> gradient;
+  final Color? highlight;
 }
 
 class AppTheme {
@@ -120,6 +122,15 @@ class AppAppearance extends ChangeNotifier {
       surface: Color(0xFF1A1D25),
       accent: Color(0xFF9BC8FF),
       gradient: [Color(0xFF0D0E13), Color(0xFF171B24), Color(0xFF20232D)],
+    ),
+    AppearancePreset(
+      id: 'praisetunes',
+      name: 'PraiseTunes',
+      background: Color(0xFF090013),
+      surface: Color(0xFF1A0733),
+      accent: Color(0xFFB41CFF),
+      highlight: Color(0xFFFFC942),
+      gradient: [Color(0xFF090013), Color(0xFF24004A), Color(0xFF4C058A)],
     ),
   ];
 
@@ -236,7 +247,8 @@ class AppAppearance extends ChangeNotifier {
         ? _preset.surface
         : Color.lerp(_preset.surface, albumColor, 0.09)!;
     AppTheme.primary = accent;
-    AppTheme.gold = Color.lerp(accent, Colors.white, 0.4) ?? accent;
+    AppTheme.gold =
+        _preset.highlight ?? Color.lerp(accent, Colors.white, 0.4) ?? accent;
     AppTheme.backgroundGradient = albumColor == null
         ? _preset.gradient
         : _preset.gradient

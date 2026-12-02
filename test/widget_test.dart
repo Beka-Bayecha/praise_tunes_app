@@ -1,15 +1,23 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/app/app.dart';
 import 'package:app/app/localized_text.dart';
 import 'package:app/app/theme.dart';
-import 'package:app/services/music_library_service.dart';
+import 'package:app/models/song.dart';
 import 'package:app/screens/profile_screen.dart';
+import 'package:app/widgets/album_artwork.dart';
 
 Future<void> _pumpUi(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
+}
+
+Future<void> _openSettings(WidgetTester tester) async {
+  await tester.tap(find.text('Settings').last);
+  await _pumpUi(tester);
 }
 
 void main() {
@@ -19,21 +27,39 @@ void main() {
 
   testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await tester.pump(const Duration(milliseconds: 100));
+    await _pumpUi(tester);
 
-    expect(find.text('PraiseTunes'), findsWidgets);
-    final initialHeights = List.generate(
-      9,
-      (index) =>
-          tester.getSize(find.byKey(ValueKey('waveform-bar-$index'))).height,
+    expect(find.text('My Music'), findsWidgets);
+    expect(find.text('Tracks'), findsOneWidget);
+  });
+
+  testWidgets('missing song artwork uses the circular app icon', (
+    WidgetTester tester,
+  ) async {
+    final song = Song(
+      title: 'Worship Song',
+      artist: 'Singer',
+      category: 'Gospel',
+      icon: '♫',
     );
-    await tester.pump(const Duration(milliseconds: 400));
-    final animatedHeights = List.generate(
-      9,
-      (index) =>
-          tester.getSize(find.byKey(ValueKey('waveform-bar-$index'))).height,
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: AlbumArtwork(song: song, width: 64, height: 64)),
+      ),
     );
-    expect(animatedHeights, isNot(equals(initialHeights)));
+
+    expect(find.byType(ClipOval), findsOneWidget);
+    expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
+    expect(
+      find.byWidgetPredicate((widget) {
+        if (widget is! Image) return false;
+        final image = widget.image;
+        return image is AssetImage &&
+            image.assetName == 'assets/images/praisetunes_app_icon.png';
+      }),
+      findsOneWidget,
+    );
   });
 
   testWidgets('home exposes the Online music category', (
@@ -42,7 +68,10 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpUi(tester);
 
+    expect(find.text('My Music'), findsWidgets);
     expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
 
     await tester.tap(find.text('Online'));
     await _pumpUi(tester);
@@ -56,13 +85,38 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.text('Library').last);
-    await tester.pumpAndSettle();
-    if (MusicLibraryService.supportsAutomaticDeviceScan) {
-      expect(find.text('Scan this device'), findsOneWidget);
-    } else {
-      expect(find.text('Choose audio files'), findsOneWidget);
+    expect(find.text('Scan this device'), findsNothing);
+    expect(find.text('Choose audio files'), findsNothing);
+    for (final section in [
+      'Favorites',
+      'Playlists',
+      'Tracks',
+      'Albums',
+      'Artists',
+      'Folders',
+    ]) {
+      expect(find.text(section), findsOneWidget);
     }
+
+    await tester.tap(find.text('Favorites'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your favorites'), findsOneWidget);
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+    expect(find.text('Album details unavailable'), findsNothing);
+    expect(find.text('Nothing here yet'), findsOneWidget);
+    await tester.tap(find.text('Artists'));
+    await tester.pumpAndSettle();
+    expect(find.text('Browse tracks by artist.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Folders'));
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Browse music by its folder on this device.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Tracks'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Search').last);
     await tester.pumpAndSettle();
@@ -71,7 +125,9 @@ void main() {
     expect(find.text('No matches just yet'), findsOneWidget);
     expect(find.text('Waaqayyo Koo'), findsNothing);
 
-    await tester.tap(find.text('Playlists').last);
+    await tester.tap(find.text('My Music'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Playlists'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Create playlist'));
     await tester.pumpAndSettle();
@@ -82,20 +138,46 @@ void main() {
     expect(find.text('Evening worship'), findsOneWidget);
   });
 
+  testWidgets('Albums displays album metadata for local tracks', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_praise_tunes_songs': jsonEncode([
+        {
+          'title': 'Worship Song',
+          'artist': 'Singer',
+          'category': 'Test Album',
+          'album': 'Test Album',
+          'icon': '♫',
+          'path': 'content://media/external/audio/media/1',
+        },
+      ]),
+    });
+
+    await tester.pumpWidget(const PraiseTunesApp());
+    await _pumpUi(tester);
+    await tester.tap(find.text('Albums'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Test Album'), findsOneWidget);
+    await tester.tap(find.text('Test Album'));
+    await tester.pumpAndSettle();
+    expect(find.text('Worship Song'), findsOneWidget);
+  });
+
   testWidgets('settings are reachable from bottom navigation', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byTooltip('Settings'), findsNothing);
-    expect(find.text('Settings').last, findsOneWidget);
-    await tester.tap(find.text('Settings').last);
-    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+    await _openSettings(tester);
     expect(find.text('Make PraiseTunes yours'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Playback').last);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pumpAndSettle();
+    expect(find.text('Playback'), findsOneWidget);
     await tester.tap(find.text('Playback').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Crossfade').last);
@@ -111,8 +193,7 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpUi(tester);
 
-    await tester.tap(find.text('Settings').last);
-    await _pumpUi(tester);
+    await _openSettings(tester);
     expect(find.text('Make PraiseTunes yours'), findsOneWidget);
     await tester.tap(find.text('Language').last);
     await _pumpUi(tester);
@@ -124,38 +205,19 @@ void main() {
       AppTranslations.translate('Afaan Oromo', 'Profile & account'),
       'Piroofaayilii fi herrega',
     );
-    final settingsBackButton = find.descendant(
-      of: find.byType(AppBar).last,
-      matching: find.byIcon(Icons.arrow_back),
-    );
-    await tester.tap(settingsBackButton);
+    await tester.tap(find.text('Muuziqaa koo').last);
     await _pumpUi(tester);
-    expect(find.text('Muuziqaa baay’ee dhaggeeffatamu'), findsOneWidget);
+    expect(find.text('Muuziqaa koo'), findsWidgets);
     expect(find.text('Seeni ykn herrega uumi'), findsOneWidget);
 
-    await tester.tap(find.text('Qindaa’inoota').first);
-    await _pumpUi(tester);
-    await tester.tap(find.text('Afaan').last);
-    await _pumpUi(tester);
-    await tester.tap(find.text('Amharic').last);
-    await _pumpUi(tester);
-
-    expect(find.text('መልክ'), findsOneWidget);
-    final amharicSettingsBackButton = find.descendant(
-      of: find.byType(AppBar).last,
-      matching: find.byIcon(Icons.arrow_back),
-    );
-    expect(amharicSettingsBackButton, findsOneWidget);
-    await tester.tap(amharicSettingsBackButton);
-    await _pumpUi(tester);
-    expect(find.text('በጣም ተወዳጅ'), findsOneWidget);
-    expect(find.text('መገለጫ እና መለያ'), findsWidgets);
     final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('praisetunes_language'), 'Amharic');
+    expect(preferences.getString('praisetunes_language'), 'Afaan Oromo');
     final restoredAppearance = AppAppearance();
     await restoredAppearance.load();
-    expect(restoredAppearance.language, 'Amharic');
+    expect(restoredAppearance.language, 'Afaan Oromo');
+    await restoredAppearance.setLanguage('Amharic');
     restoredAppearance.dispose();
+    expect(preferences.getString('praisetunes_language'), 'Amharic');
   });
 
   testWidgets('local profile creation sign-in logout and removal work', (
@@ -247,6 +309,10 @@ void main() {
   test('appearance follows the selected background and album color', () async {
     final appearance = AppAppearance();
     await appearance.load();
+    await appearance.selectPreset('praisetunes');
+    expect(AppTheme.primary, const Color(0xFFB41CFF));
+    expect(AppTheme.gold, const Color(0xFFFFC942));
+
     await appearance.selectPreset('aurora');
     expect(AppTheme.primary, const Color(0xFF65E0C0));
 

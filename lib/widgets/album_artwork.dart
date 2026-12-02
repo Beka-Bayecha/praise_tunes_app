@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart' hide Text;
 
-import '../app/localized_text.dart';
 import '../models/song.dart';
 
 class AlbumArtwork extends StatelessWidget {
@@ -33,88 +32,86 @@ class AlbumArtwork extends StatelessWidget {
     final palette =
         _palettes[song.id.hashCode.remainder(_palettes.length).abs()];
     final dominantColor = _dominantColor() ?? palette.first;
+    final artworkUrl = song.artworkUrl;
+    final artworkPath = song.artworkPath;
+    final hasThumbnail =
+        artworkUrl?.isNotEmpty == true || artworkPath?.isNotEmpty == true;
+    final isCircular = circular || !hasThumbnail;
+    final showDecorations = hasThumbnail && !isCircular;
+    Widget fallbackArtwork() => Image.asset(
+      'assets/images/praisetunes_app_icon.png',
+      fit: BoxFit.cover,
+    );
+    Widget circularFallbackArtwork() => ClipOval(child: fallbackArtwork());
     final artwork = Stack(
       fit: StackFit.expand,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: palette,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+        if (showDecorations)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: palette,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
             ),
           ),
-        ),
-        if (song.artworkUrl case final artworkUrl?)
+        if (!hasThumbnail) Positioned.fill(child: fallbackArtwork()),
+        if (artworkUrl != null && artworkUrl.isNotEmpty)
           Positioned.fill(
             child: Image.network(
               artworkUrl,
               fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Center(
-                child: Text(
-                  song.icon,
-                  style: TextStyle(fontSize: (width * 0.24).clamp(38, 84)),
-                ),
-              ),
+              errorBuilder: (context, error, stackTrace) =>
+                  circularFallbackArtwork(),
             ),
           )
-        else if (song.artworkPath case final artworkPath?)
+        else if (artworkPath != null && artworkPath.isNotEmpty)
           Positioned.fill(
             child: Image.file(
               File(artworkPath),
               fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Center(
-                child: Text(
-                  song.icon,
-                  style: TextStyle(fontSize: (width * 0.24).clamp(38, 84)),
-                ),
+              errorBuilder: (context, error, stackTrace) =>
+                  circularFallbackArtwork(),
+            ),
+          ),
+        if (showDecorations)
+          Positioned(
+            top: -width * 0.12,
+            right: -width * 0.08,
+            child: Container(
+              width: width * 0.7,
+              height: width * 0.7,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                color: Colors.white.withValues(alpha: 0.04),
               ),
             ),
           ),
-        Positioned(
-          top: -width * 0.12,
-          right: -width * 0.08,
-          child: Container(
-            width: width * 0.7,
-            height: width * 0.7,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-              color: Colors.white.withValues(alpha: 0.04),
-            ),
-          ),
-        ),
-        Positioned(
-          bottom: -width * 0.3,
-          left: -width * 0.12,
-          child: Container(
-            width: width * 0.72,
-            height: width * 0.72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: dominantColor.withValues(alpha: 0.24),
-            ),
-          ),
-        ),
-        if (song.artworkPath == null && song.artworkUrl == null)
-          Center(
-            child: Text(
-              song.icon,
-              style: TextStyle(
-                fontSize: (width * 0.24).clamp(38, 84).toDouble(),
-                shadows: const [Shadow(color: Colors.black45, blurRadius: 18)],
+        if (showDecorations)
+          Positioned(
+            bottom: -width * 0.3,
+            left: -width * 0.12,
+            child: Container(
+              width: width * 0.72,
+              height: width * 0.72,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dominantColor.withValues(alpha: 0.24),
               ),
             ),
           ),
-        Positioned(
-          right: 12,
-          top: 12,
-          child: Icon(
-            Icons.graphic_eq_rounded,
-            color: Colors.white.withValues(alpha: 0.78),
-            size: 20,
+        if (showDecorations)
+          Positioned(
+            right: 12,
+            top: 12,
+            child: Icon(
+              Icons.graphic_eq_rounded,
+              color: Colors.white.withValues(alpha: 0.78),
+              size: 20,
+            ),
           ),
-        ),
       ],
     );
 
@@ -123,8 +120,8 @@ class AlbumArtwork extends StatelessWidget {
       height: height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        shape: circular ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circular ? null : BorderRadius.circular(borderRadius),
+        shape: isCircular ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: isCircular ? null : BorderRadius.circular(borderRadius),
         boxShadow: [
           BoxShadow(
             color: dominantColor.withValues(alpha: 0.2),
@@ -133,7 +130,7 @@ class AlbumArtwork extends StatelessWidget {
           ),
         ],
       ),
-      child: circular
+      child: isCircular
           ? ClipOval(child: artwork)
           : ClipRRect(
               borderRadius: BorderRadius.circular(borderRadius),

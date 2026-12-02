@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/song.dart';
-import 'audius_service.dart';
 
 class MusicPlayerService extends ChangeNotifier {
   static const _crossfadeKey = 'praisetunes_crossfade_enabled';
@@ -45,7 +44,6 @@ class MusicPlayerService extends ChangeNotifier {
     audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
   );
 
-  final AudiusService _audiusService = AudiusService();
   final List<Song> queue = [];
 
   late final StreamSubscription<int?> _indexSubscription;
@@ -156,11 +154,20 @@ class MusicPlayerService extends ChangeNotifier {
     if (!crossfade) _stopCrossfade();
   }
 
+  Future<void> toggleShuffle() =>
+      player.setShuffleModeEnabled(!player.shuffleModeEnabled);
+
+  Future<void> cycleRepeatMode() {
+    final nextMode = switch (player.loopMode) {
+      LoopMode.off => LoopMode.one,
+      LoopMode.one => LoopMode.all,
+      LoopMode.all => LoopMode.off,
+    };
+    return player.setLoopMode(nextMode);
+  }
+
   bool _isPlayable(Song song) {
-    return song.isLocal ||
-        song.isSupabaseMusic ||
-        song.isExternalMusic ||
-        song.isAudiusMusic;
+    return song.isLocal || song.isSupabaseMusic;
   }
 
   Future<bool> restoreLastSession(List<Song> library) async {
@@ -524,19 +531,6 @@ class MusicPlayerService extends ChangeNotifier {
           .createSignedUrl(song.audioPath!, 86400);
 
       uri = Uri.parse(signedUrl);
-    } else if (song.isAudiusMusic) {
-      final streamUrl = await _audiusService.getStreamUrl(
-        song.audiusTrackId!,
-        fallbackUrl: song.audiusStreamUrl,
-      );
-
-      uri = Uri.parse(streamUrl);
-    } else if (song.isExternalMusic) {
-      uri = Uri.parse(song.externalAudioUrl!);
-
-      if (uri.scheme != 'https') {
-        throw StateError('External music must use a secure HTTPS URL.');
-      }
     } else {
       throw StateError('This song has no playable audio source.');
     }
@@ -547,7 +541,7 @@ class MusicPlayerService extends ChangeNotifier {
         id: song.id,
         title: song.title,
         artist: song.artist,
-        album: song.category,
+        album: song.album ?? song.category,
       ),
     );
   }
@@ -564,7 +558,6 @@ class MusicPlayerService extends ChangeNotifier {
     unawaited(_indexSubscription.cancel());
     unawaited(_stateSubscription.cancel());
     unawaited(_positionSubscription.cancel());
-    _audiusService.dispose();
     unawaited(player.dispose());
 
     super.dispose();
