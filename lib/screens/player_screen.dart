@@ -34,12 +34,18 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
+class _PlayerScreenState extends State<PlayerScreen>
+    with SingleTickerProviderStateMixin {
   late bool _isFavorite;
   late double _volume;
+  late final AnimationController _artworkRotationController;
+  late final StreamSubscription<PlayerState> _playerStateSubscription;
   Timer? _volumeIndicatorTimer;
   bool _showVolumeIndicator = false;
   IconData _volumeIndicatorIcon = Icons.volume_up_rounded;
+  bool _isPlaying = false;
+  int? _volumePointer;
+  double? _lastVolumePointerY;
 
   AudioPlayer get _player => widget.service.player;
   Song? get _song => widget.service.currentSong;
@@ -50,14 +56,41 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final song = _song;
     _isFavorite = song != null && widget.isFavoriteForSong(song);
     _volume = _player.volume.clamp(0.0, 1.0).toDouble();
+    _isPlaying = _player.playing;
+    _artworkRotationController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 22),
+    );
+    _playerStateSubscription = _player.playerStateStream.listen((state) {
+      _isPlaying = state.playing;
+      _syncArtworkRotation();
+    });
     widget.service.addListener(_refreshFavorite);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncArtworkRotation();
   }
 
   @override
   void dispose() {
     _volumeIndicatorTimer?.cancel();
+    unawaited(_playerStateSubscription.cancel());
+    _artworkRotationController.dispose();
     widget.service.removeListener(_refreshFavorite);
     super.dispose();
+  }
+
+  void _syncArtworkRotation() {
+    final shouldAnimate =
+        _isPlaying && !MediaQuery.disableAnimationsOf(context);
+    if (shouldAnimate && !_artworkRotationController.isAnimating) {
+      _artworkRotationController.repeat();
+    } else if (!shouldAnimate && _artworkRotationController.isAnimating) {
+      _artworkRotationController.stop();
+    }
   }
 
   void _refreshFavorite() {
@@ -97,11 +130,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
           : Icons.volume_down_rounded;
       _showVolumeIndicator = true;
     });
-    if (volumeChanged) unawaited(_player.setVolume(nextVolume));
+    if (volumeChanged) {
+      unawaited(
+        _player.setVolume(nextVolume).catchError((Object error) {
+          if (mounted) _showVolumeError(error);
+        }),
+      );
+    }
     _volumeIndicatorTimer?.cancel();
     _volumeIndicatorTimer = Timer(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => _showVolumeIndicator = false);
     });
+  }
+
+  void _onVolumePointerDown(PointerDownEvent event) {
+    _volumePointer = event.pointer;
+    _lastVolumePointerY = event.position.dy;
+  }
+
+  void _onVolumePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _volumePointer) return;
+    final previousY = _lastVolumePointerY;
+    _lastVolumePointerY = event.position.dy;
+    if (previousY != null) {
+      _adjustVolume(event.position.dy - previousY);
+    }
+  }
+
+  void _onVolumePointerEnd(PointerEvent event) {
+    if (event.pointer != _volumePointer) return;
+    _volumePointer = null;
+    _lastVolumePointerY = null;
+  }
+
+  void _showVolumeError(Object error) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text('Could not change volume: $error')),
+      );
   }
 
   @override
@@ -211,18 +278,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _header(song),
-                            GestureDetector(
+                            Listener(
                               behavior: HitTestBehavior.translucent,
-                              onVerticalDragUpdate: (details) =>
-                                  _adjustVolume(details.delta.dy),
+                              onPointerDown: _onVolumePointerDown,
+                              onPointerMove: _onVolumePointerMove,
+                              onPointerUp: _onVolumePointerEnd,
+                              onPointerCancel: _onVolumePointerEnd,
                               child: SizedBox(
                                 height: volumeGestureHeight,
                                 child: Center(
-                                  child: AlbumArtwork(
-                                    song: song,
-                                    width: albumArtworkSize,
-                                    height: albumArtworkSize,
-                                    circular: true,
+                                  child: RotationTransition(
+                                    turns: _artworkRotationController,
+                                    child: AlbumArtwork(
+                                      song: song,
+                                      width: albumArtworkSize,
+                                      height: albumArtworkSize,
+                                      circular: true,
+                                    ),
                                   ),
                                 ),
                               ),

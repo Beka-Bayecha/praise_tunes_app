@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 import 'localized_text.dart' hide Text;
 import 'theme.dart';
 import '../screens/home_screen.dart';
+import '../services/audio_service.dart';
 
 class PraiseTunesApp extends StatefulWidget {
-  const PraiseTunesApp({super.key});
+  const PraiseTunesApp({this.audioService, super.key});
+
+  final MusicPlayerService? audioService;
 
   @override
   State<PraiseTunesApp> createState() => _PraiseTunesAppState();
@@ -84,7 +87,10 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
       ),
       home: _showLaunchScreen
           ? const _LaunchSplashScreen()
-          : HomeScreen(appearance: _appearance),
+          : HomeScreen(
+              appearance: _appearance,
+              audioService: widget.audioService,
+            ),
     ),
   );
 }
@@ -117,13 +123,13 @@ class _LaunchSplashScreenState extends State<_LaunchSplashScreen>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF050A28),
+    backgroundColor: const Color(0xFF010000),
     body: Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF050A28), Color(0xFF0A1B58), Color(0xFF070D30)],
+          colors: [Color(0xFF010000), Color(0xFF010000), Color(0xFF010000)],
         ),
       ),
       child: SafeArea(

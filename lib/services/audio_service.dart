@@ -10,7 +10,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/song.dart';
 
-class MusicPlayerService extends ChangeNotifier {
+class MusicPlayerService extends audio.BaseAudioHandler
+    with audio.QueueHandler, audio.SeekHandler, ChangeNotifier {
   static const _crossfadeKey = 'praisetunes_crossfade_enabled';
   static const _autoplayKey = 'praisetunes_autoplay_enabled';
   static const _resumeKey = 'praisetunes_resume_enabled';
@@ -34,6 +35,12 @@ class MusicPlayerService extends ChangeNotifier {
     });
 
     _positionSubscription = player.positionStream.listen(_handlePosition);
+    _shuffleSubscription = player.shuffleModeEnabledStream.listen((_) {
+      _publishNotificationState();
+    });
+    _repeatSubscription = player.loopModeStream.listen((_) {
+      _publishNotificationState();
+    });
   }
 
   late final Future<void> _settingsReady;
@@ -44,11 +51,13 @@ class MusicPlayerService extends ChangeNotifier {
     audioPipeline: AudioPipeline(androidAudioEffects: [equalizer]),
   );
 
-  final List<Song> queue = [];
+  final List<Song> songQueue = [];
 
   late final StreamSubscription<int?> _indexSubscription;
   late final StreamSubscription<PlayerState> _stateSubscription;
   late final StreamSubscription<Duration> _positionSubscription;
+  late final StreamSubscription<bool> _shuffleSubscription;
+  late final StreamSubscription<LoopMode> _repeatSubscription;
 
   Timer? _crossfadeTimer;
   Timer? _sessionSaveTimer;
@@ -61,13 +70,178 @@ class MusicPlayerService extends ChangeNotifier {
   bool _crossfadeEnabled = false;
   bool _autoplayEnabled = true;
   bool _resumeEnabled = true;
+  bool _disposed = false;
+  List<audio.MediaItem> _publishedQueue = const [];
+  audio.MediaItem? _publishedMediaItem;
 
   int currentIndex = 0;
   bool equalizerAvailable = true;
 
-  Song? get currentSong => queue.isEmpty || currentIndex >= queue.length
+  Song? get currentSong => songQueue.isEmpty || currentIndex >= songQueue.length
       ? null
-      : queue[currentIndex];
+      : songQueue[currentIndex];
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    _publishNotificationState();
+    super.notifyListeners();
+  }
+
+  void _publishNotificationState() {
+    if (_disposed) return;
+    final items = songQueue.map(_mediaItemForSong).toList();
+    if (!listEquals(items, _publishedQueue)) {
+      _publishedQueue = items;
+      queue.add(items);
+    }
+
+    final current = currentSong;
+    if (current == null) {
+      if (_publishedMediaItem != null) {
+        _publishedMediaItem = null;
+        mediaItem.add(null);
+      }
+    } else {
+      final item = _mediaItemForSong(current, duration: player.duration);
+      if (item != _publishedMediaItem) {
+        _publishedMediaItem = item;
+        mediaItem.add(item);
+      }
+    }
+
+    final shuffleControl = audio.MediaControl.custom(
+      androidIcon: 'drawable/ic_notification_shuffle',
+      label: 'Shuffle',
+      name: 'toggleShuffle',
+    );
+    final playControl = player.playing
+        ? audio.MediaControl.pause
+        : audio.MediaControl.play;
+    final repeatControl = audio.MediaControl.custom(
+      androidIcon: 'drawable/ic_notification_repeat',
+      label: switch (player.loopMode) {
+        LoopMode.off => 'Repeat off',
+        LoopMode.one => 'Repeat one',
+        LoopMode.all => 'Repeat all',
+      },
+      name: 'cycleRepeatMode',
+    );
+    final controls = [
+      shuffleControl,
+      if (songQueue.length > 1) audio.MediaControl.skipToPrevious,
+      playControl,
+      if (songQueue.length > 1) audio.MediaControl.skipToNext,
+      repeatControl,
+    ];
+
+    playbackState.add(
+      audio.PlaybackState(
+        controls: controls,
+        androidCompactActionIndices: [
+          controls.indexOf(shuffleControl),
+          controls.indexOf(playControl),
+          controls.indexOf(repeatControl),
+        ],
+        systemActions: {
+          audio.MediaAction.seek,
+          audio.MediaAction.seekForward,
+          audio.MediaAction.seekBackward,
+        },
+        processingState: switch (player.processingState) {
+          ProcessingState.idle => audio.AudioProcessingState.idle,
+          ProcessingState.loading => audio.AudioProcessingState.loading,
+          ProcessingState.buffering => audio.AudioProcessingState.buffering,
+          ProcessingState.ready => audio.AudioProcessingState.ready,
+          ProcessingState.completed => audio.AudioProcessingState.completed,
+        },
+        playing: player.playing,
+        updatePosition: player.position,
+        bufferedPosition: player.bufferedPosition,
+        speed: player.speed,
+        repeatMode: switch (player.loopMode) {
+          LoopMode.off => audio.AudioServiceRepeatMode.none,
+          LoopMode.one => audio.AudioServiceRepeatMode.one,
+          LoopMode.all => audio.AudioServiceRepeatMode.all,
+        },
+        shuffleMode: player.shuffleModeEnabled
+            ? audio.AudioServiceShuffleMode.all
+            : audio.AudioServiceShuffleMode.none,
+        queueIndex: songQueue.isEmpty ? null : currentIndex,
+      ),
+    );
+  }
+
+  audio.MediaItem _mediaItemForSong(Song song, {Duration? duration}) =>
+      audio.MediaItem(
+        id: song.id,
+        title: song.title,
+        artist: song.artist,
+        album: song.album ?? song.category,
+        duration: duration,
+        artUri: _artworkUri(song),
+      );
+
+  Uri? _artworkUri(Song song) {
+    final artworkUrl = song.artworkUrl;
+    if (artworkUrl != null && artworkUrl.isNotEmpty) {
+      return Uri.tryParse(artworkUrl);
+    }
+    final artworkPath = song.artworkPath;
+    if (artworkPath == null || artworkPath.isEmpty) return null;
+    if (artworkPath.startsWith('content://') ||
+        artworkPath.startsWith('file://')) {
+      return Uri.tryParse(artworkPath);
+    }
+    return Uri.file(artworkPath);
+  }
+
+  @override
+  Future<void> play() => player.play();
+
+  @override
+  Future<void> stop() async {
+    _stopCrossfade();
+    await player.stop();
+  }
+
+  @override
+  Future<void> seek(Duration position) => player.seek(position);
+
+  @override
+  Future<void> skipToQueueItem(int index) => playAt(index);
+
+  @override
+  Future<void> setRepeatMode(audio.AudioServiceRepeatMode repeatMode) async {
+    await player.setLoopMode(switch (repeatMode) {
+      audio.AudioServiceRepeatMode.none => LoopMode.off,
+      audio.AudioServiceRepeatMode.one => LoopMode.one,
+      audio.AudioServiceRepeatMode.all ||
+      audio.AudioServiceRepeatMode.group => LoopMode.all,
+    });
+    _publishNotificationState();
+  }
+
+  @override
+  Future<void> setShuffleMode(audio.AudioServiceShuffleMode shuffleMode) async {
+    await player.setShuffleModeEnabled(
+      shuffleMode != audio.AudioServiceShuffleMode.none,
+    );
+    _publishNotificationState();
+  }
+
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    switch (name) {
+      case 'toggleShuffle':
+        await toggleShuffle();
+      case 'cycleRepeatMode':
+        await cycleRepeatMode();
+    }
+  }
 
   static Future<void> clearSavedPlaybackSession() async {
     final preferences = await SharedPreferences.getInstance();
@@ -129,6 +303,7 @@ class MusicPlayerService extends ChangeNotifier {
     _resumeEnabled = preferences.getBool(_resumeKey) ?? true;
 
     await player.setLoopMode(_autoplayEnabled ? LoopMode.all : LoopMode.off);
+    _publishNotificationState();
   }
 
   Future<void> configurePlayback({
@@ -154,16 +329,19 @@ class MusicPlayerService extends ChangeNotifier {
     if (!crossfade) _stopCrossfade();
   }
 
-  Future<void> toggleShuffle() =>
-      player.setShuffleModeEnabled(!player.shuffleModeEnabled);
+  Future<void> toggleShuffle() async {
+    await player.setShuffleModeEnabled(!player.shuffleModeEnabled);
+    _publishNotificationState();
+  }
 
-  Future<void> cycleRepeatMode() {
+  Future<void> cycleRepeatMode() async {
     final nextMode = switch (player.loopMode) {
       LoopMode.off => LoopMode.one,
       LoopMode.one => LoopMode.all,
       LoopMode.all => LoopMode.off,
     };
-    return player.setLoopMode(nextMode);
+    await player.setLoopMode(nextMode);
+    _publishNotificationState();
   }
 
   bool _isPlayable(Song song) {
@@ -224,7 +402,7 @@ class MusicPlayerService extends ChangeNotifier {
       initialPosition: position,
     );
 
-    queue
+    songQueue
       ..clear()
       ..addAll(restoredQueue);
 
@@ -256,7 +434,7 @@ class MusicPlayerService extends ChangeNotifier {
 
     await player.setAudioSources(sources, initialIndex: selectedIndex);
 
-    queue
+    songQueue
       ..clear()
       ..addAll(playableSongs);
 
@@ -274,9 +452,9 @@ class MusicPlayerService extends ChangeNotifier {
       throw StateError('This song does not have a playable audio source.');
     }
 
-    if (queue.any((item) => item.id == song.id)) return;
+    if (songQueue.any((item) => item.id == song.id)) return;
 
-    if (queue.isEmpty) {
+    if (songQueue.isEmpty) {
       await playSongs([song], song);
       return;
     }
@@ -285,7 +463,7 @@ class MusicPlayerService extends ChangeNotifier {
 
     await player.addAudioSource(source);
 
-    queue.add(song);
+    songQueue.add(song);
     _scheduleSessionSave();
     notifyListeners();
   }
@@ -299,6 +477,7 @@ class MusicPlayerService extends ChangeNotifier {
     await pause();
   }
 
+  @override
   Future<void> pause() async {
     if (!player.playing) return;
 
@@ -316,7 +495,7 @@ class MusicPlayerService extends ChangeNotifier {
   }
 
   Future<void> playAt(int index) async {
-    if (index < 0 || index >= queue.length) return;
+    if (index < 0 || index >= songQueue.length) return;
 
     _stopCrossfade();
 
@@ -324,14 +503,16 @@ class MusicPlayerService extends ChangeNotifier {
     unawaited(_startPlayback());
   }
 
+  @override
   Future<void> skipToNext() async {
     _stopCrossfade();
 
-    if (currentIndex + 1 < queue.length || _autoplayEnabled) {
+    if (currentIndex + 1 < songQueue.length || _autoplayEnabled) {
       await player.seekToNext();
     }
   }
 
+  @override
   Future<void> skipToPrevious() async {
     _stopCrossfade();
 
@@ -343,17 +524,17 @@ class MusicPlayerService extends ChangeNotifier {
   }
 
   Future<void> removeFromQueue(int index) async {
-    if (index < 0 || index >= queue.length) return;
+    if (index < 0 || index >= songQueue.length) return;
 
     _stopCrossfade();
 
-    if (queue.length > 1) {
+    if (songQueue.length > 1) {
       await player.removeAudioSourceAt(index);
-      queue.removeAt(index);
+      songQueue.removeAt(index);
       currentIndex = player.currentIndex ?? 0;
     } else {
       await player.stop();
-      queue.clear();
+      songQueue.clear();
       currentIndex = 0;
     }
 
@@ -364,9 +545,9 @@ class MusicPlayerService extends ChangeNotifier {
   Future<void> moveInQueue(int oldIndex, int newIndex) async {
     if (oldIndex == newIndex ||
         oldIndex < 0 ||
-        oldIndex >= queue.length ||
+        oldIndex >= songQueue.length ||
         newIndex < 0 ||
-        newIndex >= queue.length) {
+        newIndex >= songQueue.length) {
       return;
     }
 
@@ -374,8 +555,8 @@ class MusicPlayerService extends ChangeNotifier {
 
     await player.moveAudioSource(oldIndex, newIndex);
 
-    final song = queue.removeAt(oldIndex);
-    queue.insert(newIndex, song);
+    final song = songQueue.removeAt(oldIndex);
+    songQueue.insert(newIndex, song);
 
     currentIndex = player.currentIndex ?? currentIndex;
 
@@ -384,11 +565,13 @@ class MusicPlayerService extends ChangeNotifier {
   }
 
   void _handlePosition(Duration position) {
+    if (_disposed) return;
     _scheduleSessionSave();
+    _publishNotificationState();
 
     if (!_crossfadeEnabled ||
         !player.playing ||
-        queue.length < 2 ||
+        songQueue.length < 2 ||
         _crossfadeTimer != null) {
       return;
     }
@@ -398,7 +581,7 @@ class MusicPlayerService extends ChangeNotifier {
     if (duration == null ||
         duration - position > _transitionDuration ||
         position == Duration.zero ||
-        (currentIndex == queue.length - 1 && !_autoplayEnabled)) {
+        (currentIndex == songQueue.length - 1 && !_autoplayEnabled)) {
       return;
     }
 
@@ -475,7 +658,7 @@ class MusicPlayerService extends ChangeNotifier {
   }
 
   void _scheduleSessionSave() {
-    if (!_resumeEnabled || queue.isEmpty || _sessionSaveTimer != null) {
+    if (!_resumeEnabled || songQueue.isEmpty || _sessionSaveTimer != null) {
       return;
     }
 
@@ -486,10 +669,10 @@ class MusicPlayerService extends ChangeNotifier {
   }
 
   Future<void> _saveSession() async {
-    if (!_resumeEnabled || queue.isEmpty) return;
+    if (!_resumeEnabled || songQueue.isEmpty) return;
 
     final session = jsonEncode({
-      'songIds': queue.map((song) => song.id).toList(),
+      'songIds': songQueue.map((song) => song.id).toList(),
       'currentSongId': currentSong?.id,
       'positionMs': player.position.inMilliseconds,
       'wasPlaying': player.playing,
@@ -542,12 +725,14 @@ class MusicPlayerService extends ChangeNotifier {
         title: song.title,
         artist: song.artist,
         album: song.album ?? song.category,
+        artUri: _artworkUri(song),
       ),
     );
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _sessionSaveTimer?.cancel();
     _crossfadeTimer?.cancel();
 
@@ -558,7 +743,12 @@ class MusicPlayerService extends ChangeNotifier {
     unawaited(_indexSubscription.cancel());
     unawaited(_stateSubscription.cancel());
     unawaited(_positionSubscription.cancel());
+    unawaited(_shuffleSubscription.cancel());
+    unawaited(_repeatSubscription.cancel());
     unawaited(player.dispose());
+    unawaited(queue.close());
+    unawaited(mediaItem.close());
+    unawaited(playbackState.close());
 
     super.dispose();
   }

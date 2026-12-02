@@ -7,7 +7,9 @@ import 'package:app/app/app.dart';
 import 'package:app/app/localized_text.dart';
 import 'package:app/app/theme.dart';
 import 'package:app/models/song.dart';
+import 'package:app/screens/player_screen.dart';
 import 'package:app/screens/profile_screen.dart';
+import 'package:app/services/audio_service.dart';
 import 'package:app/widgets/album_artwork.dart';
 
 Future<void> _pumpUi(WidgetTester tester) async {
@@ -38,6 +40,8 @@ void main() {
 
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
+    expect(find.text('PraiseTunes'), findsOneWidget);
+    expect(find.text('Your collection, all in one place.'), findsNothing);
   });
 
   testWidgets('missing song artwork uses the circular app icon', (
@@ -67,6 +71,81 @@ void main() {
       }),
       findsOneWidget,
     );
+  });
+
+  testWidgets('dragging album artwork adjusts volume', (
+    WidgetTester tester,
+  ) async {
+    final service = MusicPlayerService();
+    service.songQueue.add(
+      Song(
+        title: 'Worship Song',
+        artist: 'Singer',
+        category: 'Gospel',
+        icon: '♫',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerScreen(
+          service: service,
+          onFavorite: (_) {},
+          isFavoriteForSong: (_) => false,
+          onEqualizer: () {},
+          onSleepTimer: () {},
+          onQueue: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.dragFrom(
+      tester.getCenter(find.byType(AlbumArtwork)),
+      const Offset(0, 60),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('75%'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+    await tester.pump();
+  });
+
+  test('media notification publishes artwork, shuffle, and repeat actions', () {
+    final service = MusicPlayerService();
+    service.songQueue.add(
+      const Song(
+        title: 'Worship Song',
+        artist: 'Singer',
+        category: 'Gospel',
+        icon: '♫',
+        artworkUrl: 'https://example.com/cover.jpg',
+      ),
+    );
+
+    service.notifyListeners();
+
+    expect(
+      service.mediaItem.value?.artUri,
+      Uri.parse('https://example.com/cover.jpg'),
+    );
+    final state = service.playbackState.value;
+    expect(
+      state.controls.any(
+        (control) => control.customAction?.name == 'toggleShuffle',
+      ),
+      isTrue,
+    );
+    expect(
+      state.controls.any(
+        (control) => control.customAction?.name == 'cycleRepeatMode',
+      ),
+      isTrue,
+    );
+    expect(state.androidCompactActionIndices, [0, 1, 2]);
+
+    service.dispose();
   });
 
   testWidgets('home exposes the Online music category', (
@@ -225,7 +304,10 @@ void main() {
     await tester.tap(find.text('Muuziqaa koo').last);
     await _pumpUi(tester);
     expect(find.text('Muuziqaa koo'), findsWidgets);
-    expect(find.text('Seeni ykn herrega uumi'), findsOneWidget);
+    await tester.tap(find.byTooltip('Piroofaayilii fi herrega'));
+    await _pumpUi(tester);
+    expect(find.byType(ProfileScreen), findsOneWidget);
+    expect(find.text('Seeni ykn herrega uumi'), findsWidgets);
 
     final preferences = await SharedPreferences.getInstance();
     expect(preferences.getString('praisetunes_language'), 'Afaan Oromo');
@@ -243,7 +325,7 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpApp(tester);
 
-    await tester.tap(find.text('Sign in or create account').first);
+    await tester.tap(find.byTooltip('Profile & account'));
     await _pumpUi(tester);
     expect(find.byType(ProfileScreen), findsOneWidget);
     expect(find.text('Sign in or create account'), findsWidgets);
@@ -289,7 +371,7 @@ void main() {
     expect(find.text('Sign in'), findsOneWidget);
   });
 
-  testWidgets('home shows the saved local profile name', (
+  testWidgets('home shows app branding and keeps profile access', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({
@@ -301,8 +383,19 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpApp(tester);
 
-    expect(find.text('Grace User'), findsOneWidget);
-    expect(find.text('LOCAL PROFILE'), findsOneWidget);
+    expect(find.text('PraiseTunes'), findsOneWidget);
+    expect(find.text('Grace User'), findsNothing);
+    expect(find.text('LOCAL PROFILE'), findsNothing);
+    await tester.tap(find.byTooltip('Profile & account'));
+    await _pumpUi(tester);
+    expect(find.byType(ProfileScreen), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).first)
+          .controller
+          ?.text,
+      'Grace User',
+    );
   });
 
   testWidgets('home and profile fit a compact phone without overflow', (
@@ -317,7 +410,7 @@ void main() {
     await _pumpApp(tester);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Sign in or create account').first);
+    await tester.tap(find.byTooltip('Profile & account'));
     await _pumpUi(tester);
     expect(find.byType(ProfileScreen), findsOneWidget);
     expect(tester.takeException(), isNull);

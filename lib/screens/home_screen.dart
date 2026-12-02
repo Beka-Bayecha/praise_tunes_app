@@ -23,9 +23,10 @@ import 'profile_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({required this.appearance, super.key});
+  const HomeScreen({required this.appearance, this.audioService, super.key});
 
   final AppAppearance appearance;
+  final MusicPlayerService? audioService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -35,8 +36,6 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _songsKey = 'saved_praise_tunes_songs';
   static const _favoritesKey = 'saved_praise_tunes_favorites';
   static const _playlistsKey = 'saved_praise_tunes_playlists';
-  static const _profileNameKey = 'praisetunes_profile_name';
-  static const _profileActiveKey = 'praisetunes_profile_active';
 
   final List<Song> _songs = [];
 
@@ -53,11 +52,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedCategory = 'All styles';
   String _sortBy = 'Recently added';
   String? _openPlaylistId;
-  String? _profileName;
   bool _isLoadingLibrary = true;
   bool _isLoadingOnline = false;
   bool _isScanningDeviceMusic = false;
-  bool _isLocalProfileActive = false;
   String? _deviceLibraryError;
   String? _onlineError;
   String? _lastAppearanceSongId;
@@ -65,8 +62,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _audio = widget.audioService?..addListener(_refreshAudio);
     unawaited(_loadLibrary());
-    unawaited(_loadProfileIdentity());
     unawaited(ReminderService.restore());
   }
 
@@ -95,26 +92,6 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.appearance.setCurrentAlbumColor(song?.dominantColor);
     }
     if (mounted) setState(() {});
-  }
-
-  Future<void> _loadProfileIdentity() async {
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      final storedName = preferences.getString(_profileNameKey)?.trim();
-      final profileName = storedName == null || storedName.isEmpty
-          ? null
-          : storedName;
-      final isActive = profileName != null
-          ? preferences.getBool(_profileActiveKey) ?? true
-          : false;
-      if (!mounted) return;
-      setState(() {
-        _profileName = profileName;
-        _isLocalProfileActive = isActive;
-      });
-    } catch (error) {
-      if (mounted) _showMessage('Could not load profile: $error');
-    }
   }
 
   Future<void> _loadLibrary() async {
@@ -281,7 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _restoreLastPlayback() async {
-    if (_songs.isEmpty || _audio?.queue.isNotEmpty == true) return;
+    if (_songs.isEmpty || _audio?.songQueue.isNotEmpty == true) return;
     try {
       final service = _ensureAudio();
       if (await service.restoreLastSession(_songs)) _refreshAudio();
@@ -562,7 +539,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showEqualizer() async {
     final service = _audio;
-    if (service == null || service.queue.isEmpty) {
+    if (service == null || service.songQueue.isEmpty) {
       _showMessage('Start a track to open the sound studio.');
       return;
     }
@@ -620,7 +597,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openProfile() async {
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
-    await _loadProfileIdentity();
   }
 
   Future<void> _configurePlayback({
@@ -1258,23 +1234,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _myMusicTab() => Column(
     children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.tr('My Music'),
-              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Your collection, all in one place.',
-              style: TextStyle(color: Colors.white60),
-            ),
-          ],
-        ),
-      ),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
@@ -1919,7 +1878,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _miniPlayer() {
     final service = _audio;
-    if (service == null || service.queue.isEmpty) {
+    if (service == null || service.songQueue.isEmpty) {
       return const SizedBox.shrink();
     }
     return AnimatedBuilder(
@@ -2037,91 +1996,71 @@ class _HomeScreenState extends State<HomeScreen> {
           : AppBar(
               toolbarHeight: 72,
               title: _selectedTab == 0
-                  ? InkWell(
-                      onTap: _openProfile,
-                      borderRadius: BorderRadius.circular(28),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: [
-                                  AppTheme.primary,
-                                  Color.lerp(
-                                    AppTheme.primary,
-                                    Colors.black,
-                                    0.45,
-                                  )!,
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
+                  ? Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(13),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.primary.withValues(alpha: 0.22),
+                                blurRadius: 14,
+                                offset: const Offset(0, 3),
                               ),
-                            ),
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              color: Colors.white,
-                              size: 21,
-                            ),
+                            ],
                           ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  context.tr(
-                                    _profileName == null
-                                        ? 'PROFILE & ACCOUNT'
-                                        : _isLocalProfileActive
-                                        ? 'LOCAL PROFILE'
-                                        : 'SIGNED OUT',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 9,
-                                    letterSpacing: 1.4,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                          child: Image.asset(
+                            'assets/images/praisetunes_app_icon.png',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'PraiseTunes',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.4,
                                 ),
-                                SizedBox(height: 3),
-                                if (_profileName != null &&
-                                    _isLocalProfileActive)
-                                  Text.raw(
-                                    _profileName!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    context.tr('Sign in or create account'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                              ),
+                              Text(
+                                'MUSIC FOR EVERY MOMENT',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppTheme.primary,
+                                  fontSize: 8,
+                                  letterSpacing: 1.1,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     )
                   : Text(
                       const ['My Music', 'Online', 'Search'][_selectedTab],
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
               actions: [
+                if (_selectedTab == 0)
+                  IconButton(
+                    tooltip: context.tr('Profile & account'),
+                    onPressed: _openProfile,
+                    icon: const Icon(Icons.person_outline_rounded),
+                  ),
                 IconButton(
                   tooltip: remaining == null
                       ? context.tr('Sleep timer')
@@ -2302,21 +2241,21 @@ class QueueSheet extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${service.queue.length} songs',
+                    '${service.songQueue.length} songs',
                     style: TextStyle(color: AppTheme.gold),
                   ),
                 ],
               ),
             ),
             Expanded(
-              child: service.queue.isEmpty
+              child: service.songQueue.isEmpty
                   ? const Center(child: Text('Your queue is empty'))
                   : ReorderableListView.builder(
-                      itemCount: service.queue.length,
+                      itemCount: service.songQueue.length,
                       onReorderItem: (oldIndex, newIndex) =>
                           service.moveInQueue(oldIndex, newIndex),
                       itemBuilder: (context, index) {
-                        final song = service.queue[index];
+                        final song = service.songQueue[index];
                         return ListTile(
                           key: ValueKey(song.id),
                           leading: Text(
