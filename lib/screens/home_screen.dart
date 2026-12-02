@@ -1414,6 +1414,166 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
+  Widget _groupedGridTab({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Map<String, List<Song>> groups,
+    bool circularArtwork = false,
+  }) {
+    final entries = groups.entries.toList();
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.all(20),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              _pageTitle(title, subtitle),
+              const SizedBox(height: 18),
+              if (entries.isEmpty)
+                _emptyState(
+                  icon,
+                  'Nothing here yet',
+                  'Add music to see it here.',
+                ),
+            ]),
+          ),
+        ),
+        if (entries.isNotEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.crossAxisExtent >= 720
+                    ? 4
+                    : constraints.crossAxisExtent >= 520
+                    ? 3
+                    : 2;
+                return SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.74,
+                  ),
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) {
+                    final group = entries[index];
+                    final label = group.key;
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        final artworkSize = constraints.maxWidth;
+                        return Material(
+                          color: AppTheme.surface,
+                          borderRadius: BorderRadius.circular(18),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => _showGroupSongs(label, group.value),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AlbumArtwork(
+                                  song: group.value.first,
+                                  width: artworkSize,
+                                  height: artworkSize,
+                                  circular: circularArtwork,
+                                  borderRadius: 18,
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      10,
+                                      6,
+                                      10,
+                                      8,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${group.value.length} ${group.value.length == 1 ? 'track' : 'tracks'}',
+                                          style: const TextStyle(
+                                            color: Colors.white60,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _showGroupSongs(String title, List<Song> songs) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.78,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${songs.length} ${songs.length == 1 ? 'track' : 'tracks'}',
+                      style: const TextStyle(color: Colors.white60),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  itemCount: songs.length,
+                  itemBuilder: (context, index) => _songTile(songs[index]),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _albumsTab() {
     final albums = _groupSongs(
       _songs.where(
@@ -1425,13 +1585,11 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       (song) => song.album!.trim(),
     );
-    return _groupedSongsTab(
+    return _groupedGridTab(
       title: 'Albums',
       subtitle: 'Browse your music by album.',
       icon: Icons.album_rounded,
       groups: albums,
-      leadingForSong: (song) =>
-          AlbumArtwork(song: song, width: 48, height: 48, borderRadius: 12),
     );
   }
 
@@ -1441,11 +1599,12 @@ class _HomeScreenState extends State<HomeScreen> {
       tracks,
       (song) => song.artist.trim().isEmpty ? 'Unknown artist' : song.artist,
     );
-    return _groupedSongsTab(
+    return _groupedGridTab(
       title: 'Artists',
       subtitle: 'Browse tracks by artist.',
       icon: Icons.person_rounded,
       groups: artists,
+      circularArtwork: true,
     );
   }
 

@@ -112,8 +112,8 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: assets/images/praisetunes_app_icon.png
-    background_color: "#100021"
-    theme_color: "#7800FF"
+    background_color: "#050A28"
+    theme_color: "#00BFFF"
   windows:
     generate: true
     image_path: assets/images/praisetunes_app_icon.png

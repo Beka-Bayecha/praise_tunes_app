@@ -15,6 +15,12 @@ Future<void> _pumpUi(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
+Future<void> _pumpApp(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 1700));
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('Settings').last);
   await _pumpUi(tester);
@@ -27,7 +33,8 @@ void main() {
 
   testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    expect(find.byKey(const ValueKey('launch-icon')), findsOneWidget);
+    await _pumpApp(tester);
 
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
@@ -66,7 +73,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
 
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Online'), findsOneWidget);
@@ -83,7 +90,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await tester.pump(const Duration(milliseconds: 400));
+    await _pumpApp(tester);
 
     expect(find.text('Scan this device'), findsNothing);
     expect(find.text('Choose audio files'), findsNothing);
@@ -155,21 +162,31 @@ void main() {
     });
 
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
     await tester.tap(find.text('Albums'));
     await tester.pumpAndSettle();
 
+    expect(find.byType(SliverGrid), findsOneWidget);
     expect(find.text('Test Album'), findsOneWidget);
+    await tester.ensureVisible(find.text('Test Album'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Test Album'));
     await tester.pumpAndSettle();
     expect(find.text('Worship Song'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('Worship Song'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Artists'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SliverGrid), findsOneWidget);
+    expect(find.text('Singer'), findsOneWidget);
   });
 
   testWidgets('settings are reachable from bottom navigation', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await tester.pump(const Duration(milliseconds: 400));
+    await _pumpApp(tester);
 
     expect(find.text('Settings'), findsOneWidget);
     await _openSettings(tester);
@@ -191,7 +208,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
 
     await _openSettings(tester);
     expect(find.text('Make PraiseTunes yours'), findsOneWidget);
@@ -224,7 +241,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
 
     await tester.tap(find.text('Sign in or create account').first);
     await _pumpUi(tester);
@@ -282,7 +299,7 @@ void main() {
     });
 
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
 
     expect(find.text('Grace User'), findsOneWidget);
     expect(find.text('LOCAL PROFILE'), findsOneWidget);
@@ -297,7 +314,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(const PraiseTunesApp());
-    await _pumpUi(tester);
+    await _pumpApp(tester);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Sign in or create account').first);
@@ -310,7 +327,7 @@ void main() {
     final appearance = AppAppearance();
     await appearance.load();
     await appearance.selectPreset('praisetunes');
-    expect(AppTheme.primary, const Color(0xFFB41CFF));
+    expect(AppTheme.primary, const Color(0xFF00BFFF));
     expect(AppTheme.gold, const Color(0xFFFFC942));
 
     await appearance.selectPreset('aurora');

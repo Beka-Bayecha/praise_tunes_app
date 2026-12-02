@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:just_audio/just_audio.dart';
@@ -9,6 +10,7 @@ import '../app/localized_text.dart';
 import '../app/theme.dart';
 import '../models/song.dart';
 import '../services/audio_service.dart';
+import '../widgets/album_artwork.dart';
 
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({
@@ -122,7 +124,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
           return Stack(
             fit: StackFit.expand,
             children: [
-              _backgroundArtwork(song, albumColor, MediaQuery.sizeOf(context)),
+              Positioned.fill(
+                child: ClipRect(
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: Transform.scale(
+                      scale: 1.08,
+                      child: _backgroundArtwork(
+                        song,
+                        albumColor,
+                        MediaQuery.sizeOf(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -181,6 +197,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     final volumeGestureHeight = (constraints.maxHeight - 324)
                         .clamp(100.0, 480.0)
                         .toDouble();
+                    final albumArtworkSize = math.min(
+                      MediaQuery.sizeOf(context).width * 0.72,
+                      volumeGestureHeight * 0.92,
+                    );
                     return SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
                       child: ConstrainedBox(
@@ -195,7 +215,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               behavior: HitTestBehavior.translucent,
                               onVerticalDragUpdate: (details) =>
                                   _adjustVolume(details.delta.dy),
-                              child: SizedBox(height: volumeGestureHeight),
+                              child: SizedBox(
+                                height: volumeGestureHeight,
+                                child: Center(
+                                  child: AlbumArtwork(
+                                    song: song,
+                                    width: albumArtworkSize,
+                                    height: albumArtworkSize,
+                                    circular: true,
+                                  ),
+                                ),
+                              ),
                             ),
                             Column(
                               children: [

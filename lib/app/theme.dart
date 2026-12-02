@@ -92,6 +92,15 @@ class AppAppearance extends ChangeNotifier {
 
   static const presets = [
     AppearancePreset(
+      id: 'praisetunes',
+      name: 'PraiseTunes',
+      background: Color(0xFF050A28),
+      surface: Color(0xFF101A46),
+      accent: Color(0xFF00BFFF),
+      highlight: Color(0xFFFFC942),
+      gradient: [Color(0xFF050A28), Color(0xFF0A1B58), Color(0xFF123A82)],
+    ),
+    AppearancePreset(
       id: 'ocean',
       name: 'Ocean glow',
       background: Color(0xFF07111F),
@@ -122,15 +131,6 @@ class AppAppearance extends ChangeNotifier {
       surface: Color(0xFF1A1D25),
       accent: Color(0xFF9BC8FF),
       gradient: [Color(0xFF0D0E13), Color(0xFF171B24), Color(0xFF20232D)],
-    ),
-    AppearancePreset(
-      id: 'praisetunes',
-      name: 'PraiseTunes',
-      background: Color(0xFF090013),
-      surface: Color(0xFF1A0733),
-      accent: Color(0xFFB41CFF),
-      highlight: Color(0xFFFFC942),
-      gradient: [Color(0xFF090013), Color(0xFF24004A), Color(0xFF4C058A)],
     ),
   ];
 
