@@ -38,6 +38,10 @@ class MusicPlayerService extends audio.BaseAudioHandler
     });
 
     _positionSubscription = player.positionStream.listen(_handlePosition);
+    _durationSubscription = player.durationStream.listen((_) {
+      _publishNotificationState();
+    });
+    _errorSubscription = player.errorStream.listen(_reportPlaybackError);
     _shuffleSubscription = player.shuffleModeEnabledStream.listen((_) {
       _publishNotificationState();
     });
@@ -59,6 +63,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
   late final StreamSubscription<int?> _indexSubscription;
   late final StreamSubscription<PlayerState> _stateSubscription;
   late final StreamSubscription<Duration> _positionSubscription;
+  late final StreamSubscription<Duration?> _durationSubscription;
+  late final StreamSubscription<PlayerException> _errorSubscription;
   late final StreamSubscription<bool> _shuffleSubscription;
   late final StreamSubscription<LoopMode> _repeatSubscription;
 
@@ -79,6 +85,7 @@ class MusicPlayerService extends audio.BaseAudioHandler
   bool _autoplayEnabled = true;
   bool _resumeEnabled = true;
   bool _disposed = false;
+  String? _playbackError;
   String equalizerPreset = 'Custom';
   bool hasSavedEqualizerSettings = false;
   final List<String> recentlyPlayedIds = [];
@@ -87,6 +94,12 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
   int currentIndex = 0;
   bool equalizerAvailable = true;
+
+  String? takePlaybackError() {
+    final error = _playbackError;
+    _playbackError = null;
+    return error;
+  }
 
   Song? get currentSong => songQueue.isEmpty || currentIndex >= songQueue.length
       ? null
@@ -173,6 +186,7 @@ class MusicPlayerService extends audio.BaseAudioHandler
         },
         playing: player.playing,
         updatePosition: player.position,
+        updateTime: DateTime.now(),
         bufferedPosition: player.bufferedPosition,
         speed: player.speed,
         repeatMode: switch (player.loopMode) {
@@ -591,11 +605,37 @@ class MusicPlayerService extends audio.BaseAudioHandler
         throw StateError('This song does not have a playable audio source.');
       }
 
-      final sources = await Future.wait(playableSongs.map(_audioSource));
+      final preparedSources = await Future.wait(
+        playableSongs.map((song) async {
+          try {
+            return (song: song, source: await _audioSource(song));
+          } on Exception catch (error) {
+            if (song.id == selected.id) rethrow;
+            debugPrint(
+              'Could not prepare "${song.title}" for the playback queue: '
+              '$error',
+            );
+            return null;
+          }
+        }),
+      );
       if (requestGeneration != _playbackRequestGeneration) return;
 
+      final availableSources = preparedSources
+          .whereType<({Song song, AudioSource source})>()
+          .toList();
+      final availableSelectedIndex = availableSources.indexWhere(
+        (entry) => entry.song.id == selected.id,
+      );
+      if (availableSelectedIndex < 0) {
+        throw StateError('This song does not have a playable audio source.');
+      }
+
       try {
-        await player.setAudioSources(sources, initialIndex: selectedIndex);
+        await player.setAudioSources(
+          availableSources.map((entry) => entry.source).toList(),
+          initialIndex: availableSelectedIndex,
+        );
       } on PlayerInterruptedException {
         if (requestGeneration != _playbackRequestGeneration) return;
         rethrow;
@@ -604,9 +644,9 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
       songQueue
         ..clear()
-        ..addAll(playableSongs);
+        ..addAll(availableSources.map((entry) => entry.song));
 
-      currentIndex = selectedIndex;
+      currentIndex = availableSelectedIndex;
 
       unawaited(_startPlayback());
       _scheduleSessionSave();
@@ -864,10 +904,19 @@ class MusicPlayerService extends audio.BaseAudioHandler
     try {
       await player.play();
     } on PlayerException catch (error) {
-      debugPrint('Playback failed (${error.code}): ${error.message}');
+      _reportPlaybackError(error);
     } on PlayerInterruptedException {
       // Replaced playback is expected when changing tracks quickly.
     }
+  }
+
+  void _reportPlaybackError(PlayerException error) {
+    final message = 'Playback failed (${error.code}): ${error.message}';
+    if (_playbackError == message) return;
+
+    _playbackError = message;
+    debugPrint(message);
+    notifyListeners();
   }
 
   Future<AudioSource> _audioSource(Song song) async {
@@ -914,6 +963,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
     unawaited(_indexSubscription.cancel());
     unawaited(_stateSubscription.cancel());
     unawaited(_positionSubscription.cancel());
+    unawaited(_durationSubscription.cancel());
+    unawaited(_errorSubscription.cancel());
     unawaited(_shuffleSubscription.cancel());
     unawaited(_repeatSubscription.cancel());
     unawaited(player.dispose());

@@ -107,8 +107,11 @@ class _LaunchSplashScreen extends StatefulWidget {
 }
 
 class _LaunchSplashScreenState extends State<_LaunchSplashScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _pulseController;
+  late final AnimationController _titleEntranceController;
+  late final Animation<double> _titleOpacity;
+  late final Animation<Offset> _titleOffset;
 
   @override
   void initState() {
@@ -117,11 +120,25 @@ class _LaunchSplashScreenState extends State<_LaunchSplashScreen>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
+    _titleEntranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..forward();
+    final titleEntrance = CurvedAnimation(
+      parent: _titleEntranceController,
+      curve: Curves.easeOutCubic,
+    );
+    _titleOpacity = Tween<double>(begin: 0, end: 1).animate(titleEntrance);
+    _titleOffset = Tween<Offset>(
+      begin: const Offset(0, 0.3),
+      end: Offset.zero,
+    ).animate(titleEntrance);
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _titleEntranceController.dispose();
     super.dispose();
   }
 
@@ -174,13 +191,32 @@ class _LaunchSplashScreenState extends State<_LaunchSplashScreen>
                 },
               ),
               const SizedBox(height: 26),
-              const Text(
-                'PraiseTunes',
-                style: TextStyle(
-                  color: Color(0xFFFFC942),
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
+              FadeTransition(
+                key: const ValueKey('launch-title-fade'),
+                opacity: _titleOpacity,
+                child: SlideTransition(
+                  key: const ValueKey('launch-title-slide'),
+                  position: _titleOffset,
+                  child: ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      colors: [
+                        Color(0xFFFFE9B2),
+                        Color(0xFFFFC942),
+                        Color(0xFFE9A92A),
+                      ],
+                    ).createShader(bounds),
+                    blendMode: BlendMode.srcIn,
+                    child: const Text(
+                      'PraiseTunes',
+                      key: ValueKey('launch-title'),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 7),

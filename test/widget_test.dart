@@ -91,6 +91,9 @@ void main() {
   testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
     expect(find.byKey(const ValueKey('launch-icon')), findsOneWidget);
+    expect(find.byKey(const ValueKey('launch-title')), findsOneWidget);
+    expect(find.byKey(const ValueKey('launch-title-fade')), findsOneWidget);
+    expect(find.byKey(const ValueKey('launch-title-slide')), findsOneWidget);
     await _pumpApp(tester);
 
     expect(find.text('My Music'), findsWidgets);

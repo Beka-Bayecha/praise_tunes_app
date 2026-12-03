@@ -90,6 +90,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _lastAppearanceSongId = song?.id;
       widget.appearance.setCurrentAlbumColor(song?.dominantColor);
     }
+    final playbackError = _audio?.takePlaybackError();
+    if (playbackError != null && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showMessage(playbackError);
+      });
+    }
     if (mounted) setState(() {});
   }
 
