@@ -48,7 +48,9 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
       locale: _appearance.locale,
       supportedLocales: const [Locale('en'), Locale('am')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: _appearance.themeMode,
       builder: (context, child) => Stack(
         fit: StackFit.expand,
         children: [
@@ -68,10 +70,12 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
               errorBuilder: (context, error, stackTrace) =>
                   const SizedBox.shrink(),
             ),
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [Color(0x99050910), Color(0xAA050910)],
+                colors: AppTheme.isLightMode
+                    ? const [Color(0x08FFFFFF), Color(0x18FFFFFF)]
+                    : const [Color(0x99050910), Color(0xAA050910)],
               ),
             ),
           ),

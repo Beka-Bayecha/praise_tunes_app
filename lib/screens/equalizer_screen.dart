@@ -41,7 +41,7 @@ class _MixerScalePainter extends CustomPainter {
         Paint()
           ..color = isZero
               ? accent.withValues(alpha: 0.5)
-              : Colors.white.withValues(alpha: 0.2)
+              : AppTheme.textPrimary.withValues(alpha: 0.2)
           ..strokeWidth = 1,
       );
     }
@@ -59,6 +59,7 @@ class _FrequencyResponsePainter extends CustomPainter {
     required this.minDecibels,
     required this.maxDecibels,
     required this.accent,
+    required this.highlight,
     required this.enabled,
   });
 
@@ -67,6 +68,7 @@ class _FrequencyResponsePainter extends CustomPainter {
   final double minDecibels;
   final double maxDecibels;
   final Color accent;
+  final Color highlight;
   final bool enabled;
 
   @override
@@ -85,10 +87,10 @@ class _FrequencyResponsePainter extends CustomPainter {
     final zeroGain = 0.0.clamp(minDecibels, maxDecibels).toDouble();
     final zeroY = plot.bottom - (zeroGain - minDecibels) / range * plot.height;
     final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.09)
+      ..color = AppTheme.textPrimary.withValues(alpha: 0.09)
       ..strokeWidth = 1;
     final zeroPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.24)
+      ..color = AppTheme.textPrimary.withValues(alpha: 0.24)
       ..strokeWidth = 1;
 
     for (var index = 0; index <= 4; index++) {
@@ -134,7 +136,7 @@ class _FrequencyResponsePainter extends CustomPainter {
       );
     }
 
-    final lineColor = enabled ? accent : Colors.white54;
+    final lineColor = enabled ? accent : AppTheme.textMuted;
     final response = Path()..moveTo(points.first.dx, points.first.dy);
     final area = Path()
       ..moveTo(points.first.dx, zeroY)
@@ -175,9 +177,22 @@ class _FrequencyResponsePainter extends CustomPainter {
     canvas.drawPath(
       response,
       Paint()
-        ..color = lineColor
+        ..color = lineColor.withValues(alpha: 0.75)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
+        ..strokeWidth = 8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+    canvas.drawPath(
+      response,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [lineColor, highlight, lineColor],
+          stops: const [0, 0.52, 1],
+        ).createShader(plot)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -196,6 +211,7 @@ class _FrequencyResponsePainter extends CustomPainter {
     if (oldDelegate.minDecibels != minDecibels ||
         oldDelegate.maxDecibels != maxDecibels ||
         oldDelegate.accent != accent ||
+        oldDelegate.highlight != highlight ||
         oldDelegate.enabled != enabled ||
         oldDelegate.frequencies.length != frequencies.length ||
         oldDelegate.gains.length != gains.length) {
@@ -210,6 +226,68 @@ class _FrequencyResponsePainter extends CustomPainter {
     return false;
   }
 }
+
+class _ToneDialPainter extends CustomPainter {
+  const _ToneDialPainter({
+    required this.progress,
+    required this.accent,
+    required this.highlight,
+  });
+
+  final double progress;
+  final Color accent;
+  final Color highlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const startAngle = math.pi * 0.75;
+    const sweepAngle = math.pi * 1.5;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2 - 7;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final trackPaint = Paint()
+      ..color = AppTheme.textPrimary.withValues(alpha: 0.1)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(rect, startAngle, sweepAngle, false, trackPaint);
+    canvas.drawArc(
+      rect,
+      startAngle,
+      sweepAngle * progress,
+      false,
+      Paint()
+        ..shader = LinearGradient(colors: [accent, highlight])
+            .createShader(rect)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round,
+    );
+
+    final knobAngle = startAngle + sweepAngle * progress;
+    final knob = Offset(
+      center.dx + radius * math.cos(knobAngle),
+      center.dy + radius * math.sin(knobAngle),
+    );
+    canvas.drawCircle(
+      knob,
+      7,
+      Paint()
+        ..color = accent.withValues(alpha: 0.55)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
+    canvas.drawCircle(knob, 4, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ToneDialPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.accent != accent ||
+      oldDelegate.highlight != highlight;
+}
+
+enum _ToneRange { bass, mids, treble }
 
 class _EqualizerScreenState extends State<EqualizerScreen> {
   late List<double> gains;
@@ -226,24 +304,38 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     'Studio': [2, 1, -1, 1, 2],
   };
 
-  List<int> _toneBands(bool bass) {
+  List<int> _toneBands(_ToneRange range) {
+    if (widget.parameters.bands.isEmpty) return const [];
     final matching = <int>[];
     for (var index = 0; index < widget.parameters.bands.length; index++) {
       final frequency = widget.parameters.bands[index].centerFrequency;
-      if (bass ? frequency <= 250 : frequency >= 4000) matching.add(index);
+      final matches = switch (range) {
+        _ToneRange.bass => frequency <= 250,
+        _ToneRange.mids => frequency > 250 && frequency < 4000,
+        _ToneRange.treble => frequency >= 4000,
+      };
+      if (matches) matching.add(index);
     }
     if (matching.isNotEmpty) return matching;
-    return [bass ? 0 : widget.parameters.bands.length - 1];
+    return [
+      switch (range) {
+        _ToneRange.bass => 0,
+        _ToneRange.mids => widget.parameters.bands.length ~/ 2,
+        _ToneRange.treble => widget.parameters.bands.length - 1,
+      },
+    ];
   }
 
-  double _toneGain(bool bass) {
-    final indices = _toneBands(bass);
+  double _toneGain(_ToneRange range) {
+    final indices = _toneBands(range);
+    if (indices.isEmpty) return 0;
     return indices.map((index) => gains[index]).reduce((a, b) => a + b) /
         indices.length;
   }
 
-  Future<void> _changeTone(bool bass, double value) async {
-    final indices = _toneBands(bass);
+  Future<void> _changeTone(_ToneRange range, double value) async {
+    final indices = _toneBands(range);
+    if (indices.isEmpty) return;
     final previous = {for (final index in indices) index: gains[index]};
     setState(() {
       for (final index in indices) {
@@ -258,6 +350,7 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
           value,
         );
       }
+      await _saveEqualizerSettings();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -287,87 +380,109 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
       );
   }
 
+  Future<void> _saveEqualizerSettings() async {
+    try {
+      await widget.service.saveEqualizerSettings(preset: selectedPreset);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Could not save equalizer settings: $error')),
+        );
+    }
+  }
+
   Widget _toneControl({
     required String label,
-    required String description,
     required IconData icon,
-    required bool bass,
-    required Color surface,
-    required Color gold,
     required Color accent,
+    required Color gold,
+    required _ToneRange range,
+    required double width,
   }) {
-    final value = _toneGain(bass)
-        .clamp(widget.parameters.minDecibels, widget.parameters.maxDecibels)
-        .toDouble();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(15, 14, 15, 9),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [accent.withValues(alpha: 0.10), surface],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accent.withValues(alpha: 0.12)),
-      ),
-      child: Column(
-        children: [
-          Row(
+    final minimum = widget.parameters.minDecibels;
+    final maximum = widget.parameters.maxDecibels;
+    final value = _toneGain(range).clamp(minimum, maximum).toDouble();
+    final progress = (value - minimum) / (maximum - minimum);
+    return Semantics(
+      slider: true,
+      label: label,
+      value: '${value.toStringAsFixed(1)} dB',
+      onIncrease: isEnabled
+          ? () => _changeTone(
+              range,
+              (value + 1).clamp(minimum, maximum).toDouble(),
+            )
+          : null,
+      onDecrease: isEnabled
+          ? () => _changeTone(
+              range,
+              (value - 1).clamp(minimum, maximum).toDouble(),
+            )
+          : null,
+      child: GestureDetector(
+        onVerticalDragUpdate: isEnabled
+            ? (details) {
+                final nextValue =
+                    value - details.delta.dy * (maximum - minimum) / 110;
+                _changeTone(
+                  range,
+                  nextValue.clamp(minimum, maximum).toDouble(),
+                );
+              }
+            : null,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: accent, size: 21),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              SizedBox(
+                width: 76,
+                height: 76,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
-                    Text(
-                      label,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    CustomPaint(
+                      size: const Size.square(76),
+                      painter: _ToneDialPainter(
+                        progress: progress,
+                        accent: accent,
+                        highlight: gold,
+                      ),
                     ),
-                    Text(
-                      description,
-                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    Icon(
+                      icon,
+                      color: AppTheme.textPrimary.withValues(alpha: 0.9),
+                      size: 25,
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 7,
+              const SizedBox(height: 7),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
-                decoration: BoxDecoration(
-                  color: gold.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${value >= 0 ? '+' : ''}${value.toStringAsFixed(1)} dB',
+                style: TextStyle(
+                  color: gold,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
                 ),
-                child: Text(
-                  '${value.toStringAsFixed(1)} dB',
-                  style: TextStyle(
-                    color: gold,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+              ),
+              Text(
+                'Drag to adjust',
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 9),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Slider(
-            value: value,
-            min: widget.parameters.minDecibels,
-            max: widget.parameters.maxDecibels,
-            activeColor: accent,
-            onChanged: isEnabled ? (gain) => _changeTone(bass, gain) : null,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -378,13 +493,17 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     gains = widget.parameters.bands.map((band) => band.gain).toList();
     isEnabled =
         widget.service.equalizerAvailable && widget.service.equalizer.enabled;
+    final savedPreset = widget.service.equalizerPreset;
+    if (savedPreset == 'Custom' || presets.containsKey(savedPreset)) {
+      selectedPreset = savedPreset;
+    }
   }
 
   String frequencyLabel(double frequency) {
     if (frequency >= 1000) {
-      return '${(frequency / 1000).toStringAsFixed(frequency >= 10000 ? 0 : 1)}k';
+      return '${(frequency / 1000).toStringAsFixed(frequency >= 10000 ? 0 : 1)} kHz';
     }
-    return '${frequency.round()}';
+    return '${frequency.round()} Hz';
   }
 
   IconData _presetIcon(String name) => switch (name) {
@@ -401,36 +520,44 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     required int index,
     required AndroidEqualizerBand band,
     required double gain,
+    required double width,
     required Color accent,
     required Color gold,
   }) {
     final range = widget.parameters.maxDecibels - widget.parameters.minDecibels;
-    final zeroPosition = (widget.parameters.maxDecibels / range)
+    final zeroPosition = (-widget.parameters.minDecibels / range)
         .clamp(0.0, 1.0)
         .toDouble();
     return Container(
-      width: 66,
-      height: 166,
-      padding: const EdgeInsets.fromLTRB(5, 6, 5, 5),
+      width: width,
+      height: 174,
+      padding: const EdgeInsets.fromLTRB(3, 7, 3, 6),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.18),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accent.withValues(alpha: 0.1),
+            Colors.black.withValues(alpha: 0.32),
+          ],
+        ),
         borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+        border: Border.all(color: accent.withValues(alpha: 0.24)),
       ),
       child: Column(
         children: [
           Text(
-            frequencyLabel(band.centerFrequency),
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
+            '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} dB',
+            style: TextStyle(
+              color: gold,
+              fontSize: 9,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 2),
           Expanded(
             child: SizedBox(
-              width: 48,
+              width: 40,
               child: Stack(
                 children: [
                   Positioned.fill(
@@ -462,7 +589,9 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
                             min: widget.parameters.minDecibels,
                             max: widget.parameters.maxDecibels,
                             activeColor: accent,
-                            inactiveColor: Colors.white12,
+                            inactiveColor: AppTheme.textPrimary.withValues(
+                              alpha: 0.12,
+                            ),
                             onChanged: isEnabled
                                 ? (value) => changeGain(index, value)
                                 : null,
@@ -477,15 +606,108 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            '${gain >= 0 ? '+' : ''}${gain.toStringAsFixed(1)} dB',
+            frequencyLabel(band.centerFrequency),
+            maxLines: 1,
+            overflow: TextOverflow.clip,
             style: TextStyle(
-              color: gold,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
+              color: AppTheme.textSecondary,
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _frequencyMixerPanel({
+    required Color surface,
+    required Color accent,
+    required Color gold,
+  }) {
+    final bands = widget.parameters.bands;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Icon(Icons.equalizer_rounded, color: accent, size: 20),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Frequency mixer',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: isEnabled && widget.service.equalizerAvailable
+                  ? () => applyPreset('Flat')
+                  : null,
+              icon: const Icon(Icons.restart_alt_rounded, size: 16),
+              label: const Text('Reset'),
+              style: TextButton.styleFrom(foregroundColor: accent),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: accent.withValues(alpha: 0.25)),
+            boxShadow: [
+              BoxShadow(color: accent.withValues(alpha: 0.08), blurRadius: 16),
+            ],
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = 7.0;
+              final idealWidth = bands.isEmpty
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - gap * (bands.length - 1)) /
+                        bands.length;
+              final bandWidth = bands.length <= 6
+                  ? idealWidth.clamp(48.0, 66.0).toDouble()
+                  : 58.0;
+              final rowWidth = math
+                  .max(
+                    constraints.maxWidth,
+                    bands.length * bandWidth +
+                        gap * math.max(0, bands.length - 1),
+                  )
+                  .toDouble();
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: rowWidth,
+                  child: Row(
+                    mainAxisAlignment: bands.length <= 6
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.start,
+                    children: List.generate(bands.length, (index) {
+                      final band = bands[index];
+                      final gain = gains[index]
+                          .clamp(
+                            widget.parameters.minDecibels,
+                            widget.parameters.maxDecibels,
+                          )
+                          .toDouble();
+                      return _frequencyBandControl(
+                        index: index,
+                        band: band,
+                        gain: gain,
+                        width: bandWidth,
+                        accent: accent,
+                        gold: gold,
+                      );
+                    }),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -521,6 +743,7 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
       for (var index = 0; index < bands.length; index++) {
         await widget.service.setEqualizerBandGain(bands[index], updated[index]);
       }
+      await _saveEqualizerSettings();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -542,6 +765,7 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
         widget.parameters.bands[index],
         value,
       );
+      await _saveEqualizerSettings();
     } catch (error) {
       if (!mounted) return;
       if (gains[index] == value) setState(() => gains[index] = previous);
@@ -554,6 +778,7 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
     setState(() => isEnabled = value);
     try {
       await widget.service.setEqualizerEnabled(value);
+      await _saveEqualizerSettings();
     } catch (error) {
       if (!mounted) return;
       setState(() => isEnabled = previous);
@@ -576,86 +801,10 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
         backgroundColor: background,
         elevation: 0,
         toolbarHeight: 68,
-        title: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [accent, Color.lerp(accent, Colors.black, 0.45)!],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: const Icon(
-                Icons.graphic_eq_rounded,
-                color: Colors.white,
-                size: 21,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sound Studio',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'PERSONAL EQ',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: 9,
-                      letterSpacing: 1.2,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        title: const Text(
+          'Equalizer & Effects',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Container(
-              padding: const EdgeInsets.only(left: 10),
-              decoration: BoxDecoration(
-                color: surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    isEnabled ? 'ON' : 'OFF',
-                    style: TextStyle(
-                      color: isEnabled ? gold : Colors.white54,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Switch.adaptive(
-                    value: isEnabled,
-                    activeThumbColor: gold,
-                    activeTrackColor: accent,
-                    onChanged: widget.service.equalizerAvailable
-                        ? toggleEqualizer
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
       body: Container(
         decoration: BoxDecoration(
@@ -684,238 +833,93 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
                       color: Colors.orangeAccent.withValues(alpha: 0.28),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
                       Icon(Icons.info_outline, color: Colors.orangeAccent),
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'This device cannot apply Android equalizer effects. Music playback is unaffected.',
-                          style: TextStyle(color: Colors.white70, height: 1.4),
+                          style: TextStyle(
+                            color: AppTheme.textSecondary,
+                            height: 1.4,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
               Container(
-                padding: const EdgeInsets.all(22),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
-                      accent.withValues(alpha: 0.24),
-                      surface,
-                      Color.lerp(surface, background, 0.4)!,
+                      accent.withValues(alpha: 0.18),
+                      surface.withValues(alpha: 0.92),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: accent.withValues(alpha: 0.24)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.graphic_eq_rounded,
-                                color: gold,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                isEnabled ? 'SOUND IS LIVE' : 'SOUND IS FLAT',
-                                style: TextStyle(
-                                  color: gold,
-                                  letterSpacing: 1.4,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Shape your sound.',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 24,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.4,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'A richer mix, made for the way you listen.',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.68),
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    StreamBuilder<PlayerState>(
-                      stream: widget.service.player.playerStateStream,
-                      builder: (context, snapshot) => AnimatedWaveform(
-                        isPlaying:
-                            (snapshot.data?.playing ??
-                                widget.service.player.playing) &&
-                            isEnabled,
-                        width: 62,
-                        height: 62,
-                        barCount: 7,
-                        color: accent,
-                        highlightColor: gold,
-                      ),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: accent.withValues(alpha: 0.35)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.12),
+                      blurRadius: 22,
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: 28),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'SOUND PRESETS',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                      letterSpacing: 1.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Text(
-                    '${presets.length} listening styles',
-                    style: const TextStyle(color: Colors.white38, fontSize: 11),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 9,
-                runSpacing: 10,
-                children: presets.keys.map((name) {
-                  final selected = selectedPreset == name;
-
-                  return ChoiceChip(
-                    avatar: Icon(
-                      _presetIcon(name),
-                      size: 16,
-                      color: selected ? Colors.white : accent,
-                    ),
-                    label: Text(name),
-                    selected: selected,
-                    onSelected: isEnabled && widget.service.equalizerAvailable
-                        ? (_) => applyPreset(name)
-                        : null,
-                    selectedColor: accent,
-                    backgroundColor: surface,
-                    labelStyle: TextStyle(
-                      color: selected ? Colors.white : Colors.white70,
-                      fontWeight: selected
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                    side: BorderSide(
-                      color: selected
-                          ? accent
-                          : Colors.white.withValues(alpha: 0.08),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 26),
-              _toneControl(
-                label: 'Bass',
-                description: 'Warmth and depth in the low end',
-                icon: Icons.speaker_group_outlined,
-                bass: true,
-                surface: surface,
-                gold: gold,
-                accent: accent,
-              ),
-              const SizedBox(height: 12),
-              _toneControl(
-                label: 'Treble',
-                description: 'Clarity and sparkle in the highs',
-                icon: Icons.graphic_eq_rounded,
-                bass: false,
-                surface: surface,
-                gold: gold,
-                accent: accent,
-              ),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.fromLTRB(18, 19, 18, 15),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.07),
-                  ),
                 ),
                 child: Column(
                   children: [
                     Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'FREQUENCY MIXER',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Fine-tune each band',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.48),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
+                        Icon(Icons.graphic_eq_rounded, color: accent, size: 20),
+                        const SizedBox(width: 8),
+                        const Expanded(
                           child: Text(
-                            context.tr(selectedPreset).toUpperCase(),
+                            'Frequency response',
                             style: TextStyle(
-                              color: accent,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.7,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
+                        StreamBuilder<PlayerState>(
+                          stream: widget.service.player.playerStateStream,
+                          builder: (context, snapshot) => AnimatedWaveform(
+                            isPlaying:
+                                (snapshot.data?.playing ??
+                                    widget.service.player.playing) &&
+                                isEnabled,
+                            width: 44,
+                            height: 24,
+                            barCount: 7,
+                            color: accent,
+                            highlightColor: gold,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          isEnabled ? 'ON' : 'OFF',
+                          style: TextStyle(
+                            color: isEnabled ? gold : AppTheme.textMuted,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: isEnabled,
+                          activeThumbColor: gold,
+                          activeTrackColor: accent,
+                          onChanged: widget.service.equalizerAvailable
+                              ? toggleEqualizer
+                              : null,
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 8),
                     SizedBox(
-                      height: 104,
+                      height: 112,
                       child: CustomPaint(
                         painter: _FrequencyResponsePainter(
                           frequencies: bands
@@ -934,55 +938,230 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
                           minDecibels: widget.parameters.minDecibels,
                           maxDecibels: widget.parameters.maxDecibels,
                           accent: accent,
+                          highlight: gold,
                           enabled: isEnabled,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 174,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: bands.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) {
-                          final band = bands[index];
-                          final gain = gains[index]
-                              .clamp(
-                                widget.parameters.minDecibels,
-                                widget.parameters.maxDecibels,
-                              )
-                              .toDouble();
-                          return _frequencyBandControl(
-                            index: index,
-                            band: band,
-                            gain: gain,
-                            accent: accent,
-                            gold: gold,
-                          );
-                        },
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              _frequencyMixerPanel(
+                surface: surface,
+                accent: accent,
+                gold: gold,
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Icon(Icons.equalizer_rounded, color: accent, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Presets',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const Divider(color: Colors.white12, height: 25),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: accent.withValues(alpha: 0.22)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          'Reset sound',
-                          style: TextStyle(color: Colors.white70),
-                        ),
-                        TextButton.icon(
-                          onPressed:
-                              isEnabled && widget.service.equalizerAvailable
-                              ? () => applyPreset('Flat')
-                              : null,
-                          icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                          label: const Text('Reset to flat'),
-                          style: TextButton.styleFrom(foregroundColor: accent),
+                        Icon(Icons.edit_rounded, color: accent, size: 13),
+                        const SizedBox(width: 5),
+                        Text(
+                          context.tr(selectedPreset),
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ],
                     ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cardWidth = (constraints.maxWidth - 24) / 4;
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: presets.keys.map((name) {
+                      final selected = selectedPreset == name;
+                      return SizedBox(
+                        width: cardWidth,
+                        height: 66,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(15),
+                            onTap:
+                                isEnabled && widget.service.equalizerAvailable
+                                ? () => applyPreset(name)
+                                : null,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: selected
+                                    ? LinearGradient(
+                                        colors: [
+                                          accent.withValues(alpha: 0.9),
+                                          gold.withValues(alpha: 0.8),
+                                        ],
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      )
+                                    : LinearGradient(
+                                        colors: [
+                                          surface,
+                                          accent.withValues(alpha: 0.1),
+                                        ],
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                      ),
+                                borderRadius: BorderRadius.circular(15),
+                                border: Border.all(
+                                  color: selected
+                                      ? Colors.white.withValues(alpha: 0.8)
+                                      : accent.withValues(alpha: 0.28),
+                                ),
+                                boxShadow: selected
+                                    ? [
+                                        BoxShadow(
+                                          color: accent.withValues(alpha: 0.3),
+                                          blurRadius: 12,
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    _presetIcon(name),
+                                    size: 18,
+                                    color: selected ? Colors.white : gold,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    child: Text(
+                                      context.tr(name),
+                                      maxLines: 2,
+                                      textAlign: TextAlign.center,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: selected
+                                            ? Colors.white
+                                            : AppTheme.textPrimary,
+                                        fontSize: 9,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  Icon(Icons.tune_rounded, color: accent, size: 20),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Tone shaping',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'DRAG DIALS',
+                    style: TextStyle(
+                      color: AppTheme.textMuted,
+                      fontSize: 9,
+                      letterSpacing: 1,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: accent.withValues(alpha: 0.25)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.08),
+                      blurRadius: 16,
+                    ),
                   ],
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final dialWidth = (constraints.maxWidth - 16) / 3;
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _toneControl(
+                          label: 'Bass',
+                          icon: Icons.music_note_rounded,
+                          range: _ToneRange.bass,
+                          width: dialWidth,
+                          accent: accent,
+                          gold: gold,
+                        ),
+                        _toneControl(
+                          label: 'Mids',
+                          icon: Icons.graphic_eq_rounded,
+                          range: _ToneRange.mids,
+                          width: dialWidth,
+                          accent: accent,
+                          gold: gold,
+                        ),
+                        _toneControl(
+                          label: 'Treble',
+                          icon: Icons.music_note_rounded,
+                          range: _ToneRange.treble,
+                          width: dialWidth,
+                          accent: accent,
+                          gold: gold,
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 20),
@@ -1000,8 +1179,8 @@ class _EqualizerScreenState extends State<EqualizerScreen> {
                     Expanded(
                       child: Text(
                         'Tip: Try Worship or Vocal Clarity for a richer gospel mix.',
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
                           fontSize: 12,
                           height: 1.5,
                         ),

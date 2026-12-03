@@ -19,7 +19,6 @@ import '../widgets/album_artwork.dart';
 import '../widgets/animated_waveform.dart';
 import 'equalizer_screen.dart';
 import 'player_screen.dart';
-import 'profile_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -480,30 +479,34 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _chooseSleepTimer() async {
     final minutes = await showModalBottomSheet<int>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              leading: Icon(Icons.bedtime_outlined),
-              title: Text('Sleep timer'),
-              subtitle: Text('Pause playback when the timer ends'),
-            ),
-            for (final duration in [15, 30, 45, 60, 90])
-              ListTile(
-                leading: const Icon(Icons.timer_outlined),
-                title: Text('$duration minutes'),
-                onTap: () => Navigator.pop(context, duration),
+      builder: (context) => SingleChildScrollView(
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                leading: Icon(Icons.bedtime_outlined),
+                title: Text('Sleep timer'),
+                subtitle: Text('Pause playback when the timer ends'),
               ),
-            if (_sleepTimer != null)
-              ListTile(
-                leading: const Icon(Icons.timer_off_outlined),
-                title: const Text('Cancel timer'),
-                onTap: () => Navigator.pop(context, 0),
-              ),
-            const SizedBox(height: 12),
-          ],
+              for (final duration in [15, 30, 45, 60, 90])
+                ListTile(
+                  leading: const Icon(Icons.timer_outlined),
+                  title: Text('$duration minutes'),
+                  onTap: () => Navigator.pop(context, duration),
+                ),
+              if (_sleepTimer != null)
+                ListTile(
+                  leading: const Icon(Icons.timer_off_outlined),
+                  title: const Text('Cancel timer'),
+                  onTap: () => Navigator.pop(context, 0),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
@@ -549,10 +552,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     try {
       final parameters = await service.getEqualizerParameters();
-      try {
-        await service.setEqualizerEnabled(true);
-      } on StateError {
-        if (service.equalizerAvailable) rethrow;
+      if (!service.hasSavedEqualizerSettings) {
+        try {
+          await service.setEqualizerEnabled(true);
+        } on StateError {
+          if (service.equalizerAvailable) rethrow;
+        }
       }
       if (!mounted) return;
       await Navigator.of(context).push(
@@ -593,11 +598,6 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     },
   );
-
-  Future<void> _openProfile() async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
-  }
 
   Future<void> _configurePlayback({
     required bool crossfade,
@@ -673,7 +673,7 @@ class _HomeScreenState extends State<HomeScreen> {
           '${song.artist} · ${song.category}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white60, fontSize: 12),
+          style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
         ),
         trailing: allowRemove
             ? IconButton(
@@ -691,7 +691,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () => _toggleFavorite(song),
                     icon: Icon(
                       favorite ? Icons.favorite : Icons.favorite_border,
-                      color: favorite ? AppTheme.primary : Colors.white54,
+                      color: favorite ? AppTheme.primary : AppTheme.textMuted,
                       size: 21,
                     ),
                   ),
@@ -770,7 +770,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => setState(() => _selectedTab = 2),
               icon: const Icon(Icons.search_rounded),
               style: IconButton.styleFrom(
-                foregroundColor: Colors.white,
+                foregroundColor: AppTheme.textPrimary,
                 backgroundColor: AppTheme.surface,
                 minimumSize: const Size(48, 48),
               ),
@@ -839,7 +839,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(width: 11),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -853,7 +853,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     SizedBox(height: 3),
                     Text(
                       'Find a song that lifts you.',
-                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                      style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
                     ),
                   ],
                 ),
@@ -903,7 +903,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.2,
@@ -1018,7 +1018,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : Icons.favorite_border,
                                 color: _favorites.contains(song.id)
                                     ? AppTheme.gold
-                                    : Colors.white,
+                                    : AppTheme.textMuted,
                               ),
                             ),
                           ],
@@ -1033,7 +1033,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     song.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -1043,8 +1043,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     song.artist,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white70,
+                                    style: TextStyle(
+                                      color: AppTheme.textSecondary,
                                       fontSize: 12,
                                     ),
                                   ),
@@ -1058,7 +1058,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               icon: const Icon(Icons.play_arrow_rounded),
                               style: IconButton.styleFrom(
                                 backgroundColor: AppTheme.primary,
-                                foregroundColor: Colors.white,
+                                foregroundColor: AppTheme.textPrimary,
                                 minimumSize: const Size(48, 48),
                               ),
                             ),
@@ -1103,7 +1103,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const Icon(Icons.add_rounded, color: Colors.white),
             ),
             const SizedBox(width: 13),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1114,7 +1114,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   SizedBox(height: 4),
                   Text(
                     'Create a playlist for every moment',
-                    style: TextStyle(color: Colors.white54, fontSize: 11),
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
                   ),
                 ],
               ),
@@ -1187,8 +1187,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 4),
                       Text(
                         'By you  ·  ${playlist.songIds.length} songs',
-                        style: const TextStyle(
-                          color: Colors.white54,
+                        style: TextStyle(
+                          color: AppTheme.textMuted,
                           fontSize: 11,
                         ),
                       ),
@@ -1278,10 +1278,43 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _libraryTab() {
     final tracks = _songs.where((song) => song.isLocal).toList();
+    final songsById = {for (final song in _songs) song.id: song};
+    final recentlyPlayedSongs = (_audio?.recentlyPlayedIds ?? const [])
+        .map((id) => songsById[id])
+        .whereType<Song>()
+        .toList();
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
         _pageTitle('Your tracks', 'Music saved on this device.'),
+        if (recentlyPlayedSongs.isNotEmpty) ...[
+          const SizedBox(height: 22),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Recently played',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Text(
+                '${recentlyPlayedSongs.length} tracks',
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 11),
+          SizedBox(
+            height: 176,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: recentlyPlayedSongs.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 11),
+              itemBuilder: (context, index) =>
+                  _recentlyPlayedCard(recentlyPlayedSongs[index]),
+            ),
+          ),
+        ],
         const SizedBox(height: 18),
         Row(
           children: [
@@ -1297,7 +1330,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             Text(
               '${tracks.length} tracks',
-              style: const TextStyle(color: Colors.white60, fontSize: 12),
+              style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
             ),
           ],
         ),
@@ -1320,6 +1353,77 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
   }
+
+  Widget _recentlyPlayedCard(Song song) => SizedBox(
+    width: 144,
+    child: Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: () => unawaited(_playSong(song)),
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(9),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Stack(
+                  children: [
+                    AlbumArtwork(
+                      song: song,
+                      width: 112,
+                      height: 112,
+                      borderRadius: 15,
+                    ),
+                    Positioned(
+                      right: 7,
+                      bottom: 7,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primary,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppTheme.primary.withValues(alpha: 0.35),
+                              blurRadius: 10,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          color: AppTheme.textPrimary,
+                          size: 21,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 7),
+              Text.raw(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text.raw(
+                song.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 10),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Map<String, List<Song>> _groupSongs(
     Iterable<Song> songs,
@@ -1456,14 +1560,14 @@ class _HomeScreenState extends State<HomeScreen> {
                                           label,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
                                         Text(
                                           '${group.value.length} ${group.value.length == 1 ? 'track' : 'tracks'}',
-                                          style: const TextStyle(
-                                            color: Colors.white60,
+                                          style: TextStyle(
+                                            color: AppTheme.textMuted,
                                             fontSize: 11,
                                           ),
                                         ),
@@ -1506,7 +1610,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1514,7 +1618,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 4),
                     Text(
                       '${songs.length} ${songs.length == 1 ? 'track' : 'tracks'}',
-                      style: const TextStyle(color: Colors.white60),
+                      style: TextStyle(color: AppTheme.textMuted),
                     ),
                   ],
                 ),
@@ -1697,8 +1801,8 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 22),
         Text(
           '${results.length} ${results.length == 1 ? 'result' : 'results'}',
-          style: const TextStyle(
-            color: Colors.white60,
+          style: TextStyle(
+            color: AppTheme.textMuted,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1852,7 +1956,7 @@ class _HomeScreenState extends State<HomeScreen> {
               style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
             ),
       const SizedBox(height: 5),
-      Text(subtitle, style: const TextStyle(color: Colors.white60)),
+      Text(subtitle, style: TextStyle(color: AppTheme.textMuted)),
     ],
   );
 
@@ -1870,7 +1974,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
           subtitle,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white60),
+          style: TextStyle(color: AppTheme.textMuted),
         ),
       ],
     ),
@@ -1939,8 +2043,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             song.artist,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white60,
+                            style: TextStyle(
+                              color: AppTheme.textMuted,
                               fontSize: 11,
                             ),
                           ),
@@ -1966,7 +2070,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         onPressed: service.togglePlayback,
                         style: IconButton.styleFrom(
-                          foregroundColor: Colors.white,
+                          foregroundColor: AppTheme.textPrimary,
                           backgroundColor: AppTheme.primary,
                         ),
                         icon: Icon(
@@ -2055,12 +2159,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
               actions: [
-                if (_selectedTab == 0)
-                  IconButton(
-                    tooltip: context.tr('Profile & account'),
-                    onPressed: _openProfile,
-                    icon: const Icon(Icons.person_outline_rounded),
-                  ),
                 IconButton(
                   tooltip: remaining == null
                       ? context.tr('Sleep timer')
@@ -2192,7 +2290,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Icon(
         data,
         size: selected ? 23 : 21,
-        color: selected ? AppTheme.primary : Colors.white60,
+        color: selected ? AppTheme.primary : AppTheme.textMuted,
       ),
     );
 
@@ -2222,7 +2320,7 @@ class QueueSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 14),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -2235,7 +2333,10 @@ class QueueSheet extends StatelessWidget {
                         ),
                         Text(
                           'Drag to arrange your listening',
-                          style: TextStyle(color: Colors.white60, fontSize: 12),
+                          style: TextStyle(
+                            color: AppTheme.textMuted,
+                            fontSize: 12,
+                          ),
                         ),
                       ],
                     ),

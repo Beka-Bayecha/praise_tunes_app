@@ -16,7 +16,10 @@ class MusicPlayerService extends audio.BaseAudioHandler
   static const _autoplayKey = 'praisetunes_autoplay_enabled';
   static const _resumeKey = 'praisetunes_resume_enabled';
   static const _sessionKey = 'praisetunes_last_playback_session';
+  static const _recentlyPlayedKey = 'praisetunes_recently_played_song_ids';
+  static const _equalizerSettingsKey = 'praisetunes_equalizer_settings';
   static const _transitionDuration = Duration(seconds: 2);
+  static const _maximumRecentlyPlayed = 20;
 
   MusicPlayerService() {
     _settingsReady = _loadPlaybackSettings();
@@ -63,6 +66,11 @@ class MusicPlayerService extends audio.BaseAudioHandler
   Timer? _sessionSaveTimer;
   DateTime? _crossfadeStartedAt;
   int? _crossfadeIndex;
+  int _playbackRequestGeneration = 0;
+  int _pendingPlaybackLoads = 0;
+  String? _lastTrackedSongId;
+  Future<void> _equalizerSettingsSaveQueue = Future<void>.value();
+  Future<void> _recentlyPlayedSaveQueue = Future<void>.value();
 
   double _volumeBeforeCrossfade = 1;
   Future<void> _volumeUpdate = Future<void>.value();
@@ -71,6 +79,9 @@ class MusicPlayerService extends audio.BaseAudioHandler
   bool _autoplayEnabled = true;
   bool _resumeEnabled = true;
   bool _disposed = false;
+  String equalizerPreset = 'Custom';
+  bool hasSavedEqualizerSettings = false;
+  final List<String> recentlyPlayedIds = [];
   List<audio.MediaItem> _publishedQueue = const [];
   audio.MediaItem? _publishedMediaItem;
 
@@ -98,11 +109,16 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
     final current = currentSong;
     if (current == null) {
+      _lastTrackedSongId = null;
       if (_publishedMediaItem != null) {
         _publishedMediaItem = null;
         mediaItem.add(null);
       }
     } else {
+      if (_lastTrackedSongId != current.id) {
+        _lastTrackedSongId = current.id;
+        unawaited(_recordRecentlyPlayed(current));
+      }
       final item = _mediaItemForSong(current, duration: player.duration);
       if (item != _publishedMediaItem) {
         _publishedMediaItem = item;
@@ -249,6 +265,7 @@ class MusicPlayerService extends audio.BaseAudioHandler
   }
 
   Future<AndroidEqualizerParameters> getEqualizerParameters() async {
+    await _settingsReady;
     try {
       return await equalizer.parameters;
     } on PlatformException catch (error, stackTrace) {
@@ -287,6 +304,31 @@ class MusicPlayerService extends audio.BaseAudioHandler
     }
   }
 
+  Future<void> saveEqualizerSettings({required String preset}) {
+    Future<void> writeSettings() async {
+      await _settingsReady;
+      final preferences = await SharedPreferences.getInstance();
+      final parameters = await equalizer.parameters;
+      final settings = jsonEncode({
+        'enabled': equalizer.enabled,
+        'preset': preset,
+        'gains': parameters.bands.map((band) => band.gain).toList(),
+      });
+      if (!await preferences.setString(_equalizerSettingsKey, settings)) {
+        throw StateError('Equalizer settings could not be saved.');
+      }
+      equalizerPreset = preset;
+      hasSavedEqualizerSettings = true;
+    }
+
+    final save = _equalizerSettingsSaveQueue.then(
+      (_) => writeSettings(),
+      onError: (Object _, StackTrace _) => writeSettings(),
+    );
+    _equalizerSettingsSaveQueue = save;
+    return save;
+  }
+
   void _markEqualizerUnavailable(PlatformException error) {
     if (!equalizerAvailable) return;
 
@@ -301,9 +343,106 @@ class MusicPlayerService extends audio.BaseAudioHandler
     _crossfadeEnabled = preferences.getBool(_crossfadeKey) ?? false;
     _autoplayEnabled = preferences.getBool(_autoplayKey) ?? true;
     _resumeEnabled = preferences.getBool(_resumeKey) ?? true;
+    recentlyPlayedIds.addAll(
+      (preferences.getStringList(_recentlyPlayedKey) ?? const [])
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .take(_maximumRecentlyPlayed),
+    );
 
     await player.setLoopMode(_autoplayEnabled ? LoopMode.all : LoopMode.off);
-    _publishNotificationState();
+    await _restoreEqualizerSettings(preferences);
+    notifyListeners();
+  }
+
+  Future<void> _recordRecentlyPlayed(Song song) {
+    final save = _recentlyPlayedSaveQueue.then(
+      (_) => _persistRecentlyPlayed(song),
+    );
+    _recentlyPlayedSaveQueue = save;
+    return save;
+  }
+
+  Future<void> _persistRecentlyPlayed(Song song) async {
+    try {
+      await _settingsReady;
+      if (recentlyPlayedIds.firstOrNull == song.id) return;
+
+      recentlyPlayedIds
+        ..remove(song.id)
+        ..insert(0, song.id);
+      if (recentlyPlayedIds.length > _maximumRecentlyPlayed) {
+        recentlyPlayedIds.removeRange(
+          _maximumRecentlyPlayed,
+          recentlyPlayedIds.length,
+        );
+      }
+
+      final preferences = await SharedPreferences.getInstance();
+      if (!await preferences.setStringList(
+        _recentlyPlayedKey,
+        recentlyPlayedIds,
+      )) {
+        throw StateError('Recently played songs could not be saved.');
+      }
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Could not save recently played songs: $error');
+    }
+  }
+
+  Future<void> _restoreEqualizerSettings(SharedPreferences preferences) async {
+    final encoded = preferences.getString(_equalizerSettingsKey);
+    if (encoded == null) return;
+
+    try {
+      final decoded = jsonDecode(encoded);
+      if (decoded is! Map) {
+        throw const FormatException('Saved equalizer settings are invalid.');
+      }
+
+      final rawGains = decoded['gains'];
+      if (rawGains is List) {
+        final savedGains = rawGains.map((value) {
+          final gain = double.tryParse(value.toString());
+          if (gain == null || !gain.isFinite) {
+            throw const FormatException('Saved equalizer gains are invalid.');
+          }
+          return gain;
+        }).toList();
+        final parameters = await equalizer.parameters;
+        for (var index = 0; index < parameters.bands.length; index++) {
+          if (savedGains.isEmpty) break;
+          final position = parameters.bands.length == 1
+              ? 0.0
+              : index * (savedGains.length - 1) / (parameters.bands.length - 1);
+          final lower = position.floor();
+          final upper = position.ceil();
+          final fraction = position - lower;
+          final gain =
+              savedGains[lower] +
+              (savedGains[upper] - savedGains[lower]) * fraction;
+          await parameters.bands[index].setGain(
+            gain
+                .clamp(parameters.minDecibels, parameters.maxDecibels)
+                .toDouble(),
+          );
+        }
+      } else {
+        throw const FormatException('Saved equalizer gains are invalid.');
+      }
+
+      final enabled = decoded['enabled'];
+      if (enabled is bool) await equalizer.setEnabled(enabled);
+      final preset = decoded['preset'];
+      equalizerPreset = preset is String ? preset : 'Custom';
+      hasSavedEqualizerSettings = true;
+    } on PlatformException catch (error) {
+      _markEqualizerUnavailable(error);
+      debugPrint('Could not restore equalizer settings: $error');
+    } catch (error) {
+      debugPrint('Could not restore equalizer settings: $error');
+    }
   }
 
   Future<void> configurePlayback({
@@ -351,7 +490,10 @@ class MusicPlayerService extends audio.BaseAudioHandler
   Future<bool> restoreLastSession(List<Song> library) async {
     await _settingsReady;
 
-    if (!_resumeEnabled) return false;
+    if (!_resumeEnabled || songQueue.isNotEmpty || _pendingPlaybackLoads > 0) {
+      return false;
+    }
+    final requestGeneration = _playbackRequestGeneration;
 
     final preferences = await SharedPreferences.getInstance();
     final encoded = preferences.getString(_sessionKey);
@@ -396,11 +538,27 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
     final sources = await Future.wait(restoredQueue.map(_audioSource));
 
-    await player.setAudioSources(
-      sources,
-      initialIndex: index,
-      initialPosition: position,
-    );
+    if (requestGeneration != _playbackRequestGeneration ||
+        songQueue.isNotEmpty ||
+        _pendingPlaybackLoads > 0) {
+      return false;
+    }
+
+    try {
+      await player.setAudioSources(
+        sources,
+        initialIndex: index,
+        initialPosition: position,
+      );
+    } on PlayerInterruptedException {
+      return false;
+    }
+
+    if (requestGeneration != _playbackRequestGeneration ||
+        songQueue.isNotEmpty ||
+        _pendingPlaybackLoads > 0) {
+      return false;
+    }
 
     songQueue
       ..clear()
@@ -417,32 +575,45 @@ class MusicPlayerService extends audio.BaseAudioHandler
   }
 
   Future<void> playSongs(List<Song> songs, Song selected) async {
-    await _settingsReady;
-    _stopCrossfade();
+    final requestGeneration = ++_playbackRequestGeneration;
+    _pendingPlaybackLoads++;
+    try {
+      await _settingsReady;
+      _stopCrossfade();
 
-    final playableSongs = songs.where(_isPlayable).toList();
+      final playableSongs = songs.where(_isPlayable).toList();
 
-    final selectedIndex = playableSongs.indexWhere(
-      (song) => song.id == selected.id,
-    );
+      final selectedIndex = playableSongs.indexWhere(
+        (song) => song.id == selected.id,
+      );
 
-    if (selectedIndex < 0) {
-      throw StateError('This song does not have a playable audio source.');
+      if (selectedIndex < 0) {
+        throw StateError('This song does not have a playable audio source.');
+      }
+
+      final sources = await Future.wait(playableSongs.map(_audioSource));
+      if (requestGeneration != _playbackRequestGeneration) return;
+
+      try {
+        await player.setAudioSources(sources, initialIndex: selectedIndex);
+      } on PlayerInterruptedException {
+        if (requestGeneration != _playbackRequestGeneration) return;
+        rethrow;
+      }
+      if (requestGeneration != _playbackRequestGeneration) return;
+
+      songQueue
+        ..clear()
+        ..addAll(playableSongs);
+
+      currentIndex = selectedIndex;
+
+      unawaited(_startPlayback());
+      _scheduleSessionSave();
+      notifyListeners();
+    } finally {
+      _pendingPlaybackLoads--;
     }
-
-    final sources = await Future.wait(playableSongs.map(_audioSource));
-
-    await player.setAudioSources(sources, initialIndex: selectedIndex);
-
-    songQueue
-      ..clear()
-      ..addAll(playableSongs);
-
-    currentIndex = selectedIndex;
-
-    unawaited(_startPlayback());
-    _scheduleSessionSave();
-    notifyListeners();
   }
 
   Future<void> enqueue(Song song) async {

@@ -28,7 +28,14 @@ class AppTheme {
   static Color surface = const Color(0xFF111E2E);
   static Color primary = const Color(0xFF48B8FF);
   static Color gold = const Color(0xFF9AD9FF);
+  static bool isLightMode = false;
   static bool animationsEnabled = true;
+  static Color get textPrimary =>
+      isLightMode ? const Color(0xFF152238) : Colors.white;
+  static Color get textSecondary =>
+      isLightMode ? const Color(0xFF53627A) : Colors.white70;
+  static Color get textMuted =>
+      isLightMode ? const Color(0xFF68768B) : Colors.white54;
   static List<Color> backgroundGradient = const [
     Color(0xFF07111F),
     Color(0xFF0A1729),
@@ -81,6 +88,51 @@ class AppTheme {
       ),
     ),
   );
+
+  static ThemeData get lightTheme => ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    scaffoldBackgroundColor: Colors.transparent,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: primary,
+      brightness: Brightness.light,
+      surface: surface,
+    ).copyWith(primary: primary, secondary: gold, surface: surface),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
+    sliderTheme: const SliderThemeData(
+      trackHeight: 4,
+      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 8),
+      overlayShape: RoundSliderOverlayShape(overlayRadius: 18),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: surface,
+      border: const OutlineInputBorder(
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderSide: BorderSide.none,
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: surface,
+      indicatorColor: primary.withValues(alpha: 0.18),
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => TextStyle(
+          color: states.contains(WidgetState.selected)
+              ? textPrimary
+              : textMuted,
+          fontSize: 10,
+          fontWeight: states.contains(WidgetState.selected)
+              ? FontWeight.w700
+              : FontWeight.w500,
+        ),
+      ),
+    ),
+  );
 }
 
 class AppAppearance extends ChangeNotifier {
@@ -89,6 +141,7 @@ class AppAppearance extends ChangeNotifier {
   static const _wallpaperKey = 'praisetunes_background_wallpaper';
   static const _animationsKey = 'praisetunes_animations_enabled';
   static const _languageKey = 'praisetunes_language';
+  static const _lightModeKey = 'praisetunes_light_mode';
 
   static const presets = [
     AppearancePreset(
@@ -139,12 +192,15 @@ class AppAppearance extends ChangeNotifier {
   Color? _albumColor;
   String? _wallpaperPath;
   bool _animationsEnabled = true;
+  bool _isLightMode = false;
   String _language = 'English';
 
   AppearancePreset get preset => _preset;
   bool get followAlbumColors => _followAlbumColors;
   String? get wallpaperPath => _wallpaperPath;
   bool get animationsEnabled => _animationsEnabled;
+  bool get isLightMode => _isLightMode;
+  ThemeMode get themeMode => _isLightMode ? ThemeMode.light : ThemeMode.dark;
   String get language => _language;
   Locale get locale => switch (_language) {
     'Amharic' => const Locale('am'),
@@ -166,6 +222,7 @@ class AppAppearance extends ChangeNotifier {
       _wallpaperPath = savedWallpaper;
     }
     _animationsEnabled = preferences.getBool(_animationsKey) ?? true;
+    _isLightMode = preferences.getBool(_lightModeKey) ?? false;
     _language = preferences.getString(_languageKey) ?? 'English';
     AppTheme.animationsEnabled = _animationsEnabled;
     _applyPalette();
@@ -212,6 +269,16 @@ class AppAppearance extends ChangeNotifier {
     }
   }
 
+  Future<void> setLightMode(bool value) async {
+    _isLightMode = value;
+    _applyPalette();
+    notifyListeners();
+    final preferences = await SharedPreferences.getInstance();
+    if (!await preferences.setBool(_lightModeKey, value)) {
+      throw StateError('Could not save the light mode setting.');
+    }
+  }
+
   Future<void> setLanguage(String value) async {
     _language = value;
     notifyListeners();
@@ -240,16 +307,28 @@ class AppAppearance extends ChangeNotifier {
   void _applyPalette() {
     final accent = activeAccent;
     final albumColor = _followAlbumColors ? _albumColor : null;
-    AppTheme.background = albumColor == null
+    AppTheme.isLightMode = _isLightMode;
+    AppTheme.background = _isLightMode
+        ? const Color(0xFFF2F6FC)
+        : albumColor == null
         ? _preset.background
         : Color.lerp(_preset.background, albumColor, 0.1)!;
-    AppTheme.surface = albumColor == null
+    AppTheme.surface = _isLightMode
+        ? const Color(0xFFFFFFFF)
+        : albumColor == null
         ? _preset.surface
         : Color.lerp(_preset.surface, albumColor, 0.09)!;
     AppTheme.primary = accent;
-    AppTheme.gold =
-        _preset.highlight ?? Color.lerp(accent, Colors.white, 0.4) ?? accent;
-    AppTheme.backgroundGradient = albumColor == null
+    AppTheme.gold = _isLightMode
+        ? const Color(0xFF8A6100)
+        : _preset.highlight ?? Color.lerp(accent, Colors.white, 0.4) ?? accent;
+    AppTheme.backgroundGradient = _isLightMode
+        ? [
+            const Color(0xFFF8FAFE),
+            Color.lerp(const Color(0xFFE9F1FC), accent, 0.035)!,
+            const Color(0xFFF2F6FC),
+          ]
+        : albumColor == null
         ? _preset.gradient
         : _preset.gradient
               .map((color) => Color.lerp(color, albumColor, 0.13)!)

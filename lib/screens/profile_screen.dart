@@ -216,10 +216,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
+                  Text(
                     'This profile is saved on this device only. Signing in here does not verify an online account.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white60, height: 1.4),
+                    style: TextStyle(
+                      color: AppTheme.textSecondary,
+                      height: 1.4,
+                    ),
                   ),
                   const SizedBox(height: 28),
                   TextFormField(
@@ -260,7 +263,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(54),
                       backgroundColor: AppTheme.primary,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppTheme.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -280,7 +283,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(50),
-                      foregroundColor: Colors.white70,
+                      foregroundColor: AppTheme.textSecondary,
                     ),
                   ),
                   if (_hasProfile) ...[

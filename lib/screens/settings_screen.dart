@@ -160,11 +160,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 5),
-            const Text(
+            Text(
               'Theme, colors and animations',
-              style: TextStyle(color: Colors.white60),
+              style: TextStyle(color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: _ThemeModeCard(
+                    title: 'Light mode',
+                    icon: Icons.light_mode_rounded,
+                    isLight: true,
+                    selected: widget.appearance.isLightMode,
+                    onTap: () => _saveAppearance(
+                      () => widget.appearance.setLightMode(true),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ThemeModeCard(
+                    title: 'Dark mode',
+                    icon: Icons.dark_mode_rounded,
+                    isLight: false,
+                    selected: !widget.appearance.isLightMode,
+                    onTap: () => _saveAppearance(
+                      () => widget.appearance.setLightMode(false),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             LayoutBuilder(
               builder: (context, constraints) {
                 final width = (constraints.maxWidth - 12) / 2;
@@ -197,9 +225,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               activeTrackColor: AppTheme.primary,
               secondary: Icon(Icons.palette_outlined, color: AppTheme.gold),
               title: const Text('Follow album artwork'),
-              subtitle: const Text(
+              subtitle: Text(
                 'Adapt app colors to the song you play.',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
               ),
             ),
             SwitchListTile.adaptive(
@@ -213,9 +241,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 color: AppTheme.gold,
               ),
               title: const Text('Animated interface'),
-              subtitle: const Text(
+              subtitle: Text(
                 'Enable motion and waveform effects.',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
               ),
             ),
           ],
@@ -234,10 +262,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _showWallpaperOptions() => showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: AppTheme.surface,
-    builder: (context) => Padding(
+    builder: (context) => SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -248,9 +277,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 5),
-          const Text(
+          Text(
             'Choose a photo from your device',
-            style: TextStyle(color: Colors.white60),
+            style: TextStyle(color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 18),
           if (widget.appearance.wallpaperPath != null)
@@ -340,11 +369,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
                   'Crossfade, queue repeat and resume',
-                  style: TextStyle(color: Colors.white60),
+                  style: TextStyle(color: AppTheme.textSecondary),
                 ),
               ),
               const SizedBox(height: 12),
@@ -358,9 +387,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 activeTrackColor: AppTheme.primary,
                 title: const Text('Crossfade'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Smooth transitions between queued tracks',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                 ),
               ),
               SwitchListTile.adaptive(
@@ -373,9 +402,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 activeTrackColor: AppTheme.primary,
                 title: const Text('Loop queue'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Repeat from the start when the queue ends',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                 ),
               ),
               SwitchListTile.adaptive(
@@ -388,9 +417,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 activeTrackColor: AppTheme.primary,
                 title: const Text('Resume playback'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Remember your last listening session',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                 ),
               ),
             ],
@@ -463,10 +492,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _showDownloads() => showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: AppTheme.surface,
-    builder: (context) => Padding(
+    builder: (context) => SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -477,9 +507,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 5),
-          const Text(
+          Text(
             'Manage your music library',
-            style: TextStyle(color: Colors.white60),
+            style: TextStyle(color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 18),
           Container(
@@ -568,11 +598,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
                   'Daily inspiration and reminders',
-                  style: TextStyle(color: Colors.white60),
+                  style: TextStyle(color: AppTheme.textSecondary),
                 ),
               ),
               const SizedBox(height: 12),
@@ -586,9 +616,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 activeTrackColor: AppTheme.primary,
                 title: const Text('Daily inspiration'),
-                subtitle: const Text(
+                subtitle: Text(
                   'Receive a gentle reminder to take a listening break',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                 ),
               ),
               ListTile(
@@ -717,9 +747,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 5),
-              const Text(
+              Text(
                 'A listening space shaped around you.',
-                style: TextStyle(color: Colors.white60, height: 1.4),
+                style: TextStyle(color: AppTheme.textSecondary, height: 1.4),
               ),
             ],
           ),
@@ -809,10 +839,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         const SizedBox(height: 24),
-        const Center(
+        Center(
           child: Text(
             'PraiseTunes  •  Music for every moment',
-            style: TextStyle(color: Colors.white38, fontSize: 11),
+            style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
           ),
         ),
       ],
@@ -896,7 +926,7 @@ class _SettingsTile extends StatelessWidget {
           subtitle,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white54, fontSize: 11),
+          style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
@@ -904,11 +934,11 @@ class _SettingsTile extends StatelessWidget {
             if (value != null) ...[
               Text(
                 value!,
-                style: const TextStyle(color: Colors.white54, fontSize: 11),
+                style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
               ),
               const SizedBox(width: 5),
             ],
-            const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+            Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
           ],
         ),
       ),
@@ -1008,4 +1038,157 @@ class _AppearanceCard extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _ThemeModeCard extends StatelessWidget {
+  const _ThemeModeCard({
+    required this.title,
+    required this.icon,
+    required this.isLight,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final bool isLight;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: title,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: AnimatedContainer(
+          duration: AppTheme.animationsEnabled
+              ? const Duration(milliseconds: 220)
+              : Duration.zero,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppTheme.primary.withValues(alpha: 0.1)
+                : AppTheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected
+                  ? AppTheme.primary
+                  : AppTheme.textMuted.withValues(alpha: 0.2),
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, size: 19, color: AppTheme.primary),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    size: 19,
+                    color: selected
+                        ? AppTheme.primary
+                        : AppTheme.textMuted.withValues(alpha: 0.55),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Text(
+                title,
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 9),
+              _ThemePreview(isLight: isLight),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ThemePreview extends StatelessWidget {
+  const _ThemePreview({required this.isLight});
+
+  final bool isLight;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = isLight
+        ? const Color(0xFFF1F5FC)
+        : const Color(0xFF0B1220);
+    final lineColor = isLight
+        ? const Color(0xFF53627A)
+        : const Color(0xFFE2E8F0);
+
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                  color: AppTheme.primary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: lineColor.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: 0.58,
+              child: Container(
+                height: 4,
+                decoration: BoxDecoration(
+                  color: lineColor.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
