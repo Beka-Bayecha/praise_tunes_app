@@ -679,6 +679,39 @@ class MusicPlayerService extends audio.BaseAudioHandler
     notifyListeners();
   }
 
+  bool isQueued(Song song) => songQueue.any((item) => item.id == song.id);
+
+  Future<void> playNext(Song song) async {
+    await _settingsReady;
+
+    if (!_isPlayable(song)) {
+      throw StateError('This song does not have a playable audio source.');
+    }
+
+    if (songQueue.isEmpty) {
+      await playSongs([song], song);
+      return;
+    }
+
+    _stopCrossfade();
+    final existingIndex = songQueue.indexWhere((item) => item.id == song.id);
+    if (existingIndex == currentIndex) return;
+
+    final source = await _audioSource(song);
+    var insertIndex = currentIndex + 1;
+    if (existingIndex >= 0) {
+      await player.removeAudioSourceAt(existingIndex);
+      songQueue.removeAt(existingIndex);
+      if (existingIndex < currentIndex) currentIndex--;
+      insertIndex = currentIndex + 1;
+    }
+
+    await player.insertAudioSource(insertIndex, source);
+    songQueue.insert(insertIndex, song);
+    _scheduleSessionSave();
+    notifyListeners();
+  }
+
   Future<void> togglePlayback() async {
     if (!player.playing) {
       await _startPlayback();

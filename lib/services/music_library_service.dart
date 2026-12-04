@@ -11,6 +11,39 @@ class MusicLibraryService {
 
   static bool get supportsAutomaticDeviceScan => Platform.isAndroid;
 
+  static bool isManagedMusicPath(String? path) {
+    if (path == null || path.startsWith('content://')) return false;
+    return RegExp(
+      r'(?:^|[\\/])PraiseTunes[\\/]Music[\\/]',
+      caseSensitive: false,
+    ).hasMatch(path);
+  }
+
+  static Future<bool> ownsManagedMusicPath(String? path) async {
+    if (!isManagedMusicPath(path)) return false;
+    final documents = await getApplicationDocumentsDirectory();
+    final root = Directory(
+      '${documents.path}${Platform.pathSeparator}PraiseTunes${Platform.pathSeparator}Music',
+    ).absolute.path;
+    final filePath = File(path!).absolute.path;
+    final comparisonRoot = Platform.isWindows ? root.toLowerCase() : root;
+    final comparisonPath = Platform.isWindows
+        ? filePath.toLowerCase()
+        : filePath;
+    return comparisonPath.startsWith(
+      '$comparisonRoot${Platform.pathSeparator}',
+    );
+  }
+
+  static Future<void> setAsRingtone(String path) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError(
+        'Setting a ringtone is only available on Android.',
+      );
+    }
+    await _channel.invokeMethod<void>('setAsRingtone', {'path': path});
+  }
+
   static Future<List<Song>> scanDeviceMusic() async {
     if (!supportsAutomaticDeviceScan) return [];
     final rows = await _channel.invokeListMethod<dynamic>('scanDeviceMusic');

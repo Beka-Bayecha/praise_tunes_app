@@ -35,10 +35,13 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _songsKey = 'saved_praise_tunes_songs';
   static const _favoritesKey = 'saved_praise_tunes_favorites';
   static const _playlistsKey = 'saved_praise_tunes_playlists';
+  static const _hiddenDeviceSongsKey = 'hidden_praise_tunes_device_songs';
 
   final List<Song> _songs = [];
+  Map<String, List<Song>>? _folderGroupsCache;
 
   final Set<String> _favorites = {};
+  final Set<String> _hiddenDeviceSongIds = {};
   final List<Playlist> _playlists = [];
   final TextEditingController _searchController = TextEditingController();
   MusicPlayerService? _audio;
@@ -51,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _selectedCategory = 'All styles';
   String _sortBy = 'Recently added';
   String? _openPlaylistId;
+  String? _openFolderPath;
   bool _isLoadingLibrary = true;
   bool _isLoadingOnline = false;
   bool _isScanningDeviceMusic = false;
@@ -100,8 +104,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadLibrary() async {
+    List<String> savedFavorites = const [];
     try {
       final prefs = await SharedPreferences.getInstance();
+      _hiddenDeviceSongIds.addAll(
+        prefs.getStringList(_hiddenDeviceSongsKey) ?? const [],
+      );
       final storedSongs = prefs.getString(_songsKey);
       if (storedSongs != null) {
         final decoded = jsonDecode(storedSongs);
@@ -110,6 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
             if (item is! Map) continue;
             final song = Song.fromJson(item);
             final path = song.path;
+            if (_hiddenDeviceSongIds.contains(song.id)) continue;
             if (path != null &&
                 (path.startsWith('content://') || await File(path).exists())) {
               _songs.removeWhere((existing) => existing.id == song.id);
@@ -119,11 +128,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
       }
 
-      // Fetch published online songs before restoring favorites so that
-      // favorites saved for Supabase songs can be matched as well.
-      await _loadOnlineSongs();
-
-      final savedFavorites = prefs.getStringList(_favoritesKey) ?? [];
+      savedFavorites = prefs.getStringList(_favoritesKey) ?? [];
       for (final favorite in savedFavorites) {
         final song = _songs.where(
           (item) => item.id == favorite || item.title == favorite,
@@ -142,12 +147,29 @@ class _HomeScreenState extends State<HomeScreen> {
       debugPrint('Could not restore the music library: $error');
       if (mounted) _showMessage('Could not restore your library: $error');
     } finally {
+      _folderGroupsCache = null;
       if (mounted) setState(() => _isLoadingLibrary = false);
     }
-    if (mounted && MusicLibraryService.supportsAutomaticDeviceScan) {
-      await _scanDeviceMusic(silent: true);
+    if (!mounted) return;
+    unawaited(
+      _loadOnlineSongs().then((_) async {
+        var favoritesChanged = false;
+        for (final favorite in savedFavorites) {
+          final song = _songs.where(
+            (item) => item.id == favorite || item.title == favorite,
+          );
+          if (song.isNotEmpty) {
+            favoritesChanged =
+                _favorites.add(song.first.id) || favoritesChanged;
+          }
+        }
+        if (favoritesChanged) await _saveLibrary();
+      }),
+    );
+    if (MusicLibraryService.supportsAutomaticDeviceScan) {
+      unawaited(_scanDeviceMusic(silent: true));
     }
-    if (mounted) await _restoreLastPlayback();
+    unawaited(_restoreLastPlayback());
   }
 
   /// Loads published songs from Supabase and merges them into the library.
@@ -277,7 +299,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted || _isScanningDeviceMusic) return;
     setState(() => _isScanningDeviceMusic = true);
     try {
-      final deviceSongs = await MusicLibraryService.scanDeviceMusic();
+      final scannedSongs = await MusicLibraryService.scanDeviceMusic();
+      final deviceSongs = scannedSongs
+          .where((song) => !_hiddenDeviceSongIds.contains(song.id))
+          .toList();
       if (!mounted) return;
       final deviceIds = deviceSongs.map((song) => song.id).toSet();
       setState(() {
@@ -290,6 +315,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _songs.removeWhere((existing) => existing.id == song.id);
           _songs.add(song);
         }
+        _folderGroupsCache = null;
         _deviceLibraryError = null;
       });
       await _saveLibrary();
@@ -327,6 +353,10 @@ class _HomeScreenState extends State<HomeScreen> {
         jsonEncode(localSongs.map((song) => song.toJson()).toList()),
       );
       await prefs.setStringList(_favoritesKey, _favorites.toList());
+      await prefs.setStringList(
+        _hiddenDeviceSongsKey,
+        _hiddenDeviceSongIds.toList(),
+      );
       await prefs.setString(
         _playlistsKey,
         jsonEncode(_playlists.map((playlist) => playlist.toJson()).toList()),
@@ -357,6 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           );
         }
+        _folderGroupsCache = null;
       });
       await _saveLibrary();
       if (!mounted) return;
@@ -417,6 +448,233 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         _showMessage(error.toString().replaceFirst('Bad state: ', ''));
       }
+    }
+  }
+
+  Future<void> _playNext(Song song) async {
+    try {
+      await _ensureAudio().playNext(song);
+      if (mounted) _showMessage('Added “${song.title}” to play next.');
+    } catch (error) {
+      if (mounted) _showMessage('Could not queue song: $error');
+    }
+  }
+
+  void _showSongDetails(Song song) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      backgroundColor: AppTheme.surface,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.raw(
+              song.title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 14),
+            _detailRow('Artist', song.artist),
+            _detailRow('Album', song.album ?? 'Unknown album'),
+            _detailRow('Category', song.category),
+            _detailRow(
+              'Source',
+              song.isSupabaseMusic ? 'Online' : 'On this device',
+            ),
+            if (song.path != null) _detailRow('File location', song.path!),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 100,
+          child: Text(label, style: TextStyle(color: AppTheme.textMuted)),
+        ),
+        Expanded(child: Text.raw(value)),
+      ],
+    ),
+  );
+
+  bool _isSongQueued(Song song) => _audio?.isQueued(song) == true;
+
+  Future<void> _renameSong(Song song) async {
+    final path = song.path;
+    if (path == null || !await MusicLibraryService.ownsManagedMusicPath(path)) {
+      if (!mounted) return;
+      _showMessage('Only imported music files can be renamed.');
+      return;
+    }
+    if (!mounted) return;
+    if (_isSongQueued(song)) {
+      _showMessage('Remove this track from the queue before renaming it.');
+      return;
+    }
+    final file = File(path);
+    final fileName = file.uri.pathSegments.last;
+    final extensionIndex = fileName.lastIndexOf('.');
+    final initialName = extensionIndex > 0
+        ? fileName.substring(0, extensionIndex)
+        : fileName;
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (context) => _RenameSongDialog(initialName: initialName),
+    );
+    if (!mounted || newName == null) return;
+    final cleanedName = newName.trim().replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
+    if (cleanedName.isEmpty || cleanedName == initialName) return;
+    try {
+      final extension = extensionIndex > 0
+          ? fileName.substring(extensionIndex)
+          : '';
+      final destination = File(
+        '${file.parent.path}${Platform.pathSeparator}$cleanedName$extension',
+      );
+      if (await destination.exists()) {
+        if (!mounted) return;
+        _showMessage('A file with that name already exists.');
+        return;
+      }
+      await file.rename(destination.path);
+      if (mounted) {
+        _replaceSongReferences(
+          song,
+          song.copyWith(title: cleanedName, path: destination.path),
+        );
+      } else {
+        _replaceSongData(
+          song,
+          song.copyWith(title: cleanedName, path: destination.path),
+        );
+      }
+      await _saveLibrary();
+      if (mounted) _showMessage('Track renamed.');
+    } catch (error) {
+      if (mounted) _showMessage('Could not rename track: $error');
+    }
+  }
+
+  Future<void> _removeSong(Song song) async {
+    if (_isSongQueued(song)) {
+      _showMessage('Remove this track from the queue before deleting it.');
+      return;
+    }
+    final managedFile = await MusicLibraryService.ownsManagedMusicPath(
+      song.path,
+    );
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          context.tr(
+            managedFile ? 'Delete imported file?' : 'Remove from library?',
+          ),
+        ),
+        content: Text(
+          context.tr(
+            managedFile
+                ? 'This removes the imported audio file from this device.'
+                : 'The original audio file stays on your device.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr(managedFile ? 'Delete' : 'Remove')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      if (managedFile && song.path != null) {
+        await File(song.path!).delete();
+      } else if (song.path?.startsWith('content://') == true) {
+        _hiddenDeviceSongIds.add(song.id);
+      }
+      if (mounted) {
+        _removeSongReferences(song);
+      } else {
+        _removeSongData(song);
+      }
+      await _saveLibrary();
+      if (mounted) {
+        _showMessage(
+          managedFile ? 'Imported file deleted.' : 'Removed from library.',
+        );
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not remove track: $error');
+    }
+  }
+
+  void _replaceSongReferences(Song oldSong, Song newSong) {
+    setState(() => _replaceSongData(oldSong, newSong));
+  }
+
+  void _removeSongReferences(Song song) {
+    setState(() => _removeSongData(song));
+  }
+
+  void _replaceSongData(Song oldSong, Song newSong) {
+    final index = _songs.indexWhere((item) => item.id == oldSong.id);
+    if (index >= 0) _songs[index] = newSong;
+    _folderGroupsCache = null;
+    if (_favorites.remove(oldSong.id)) _favorites.add(newSong.id);
+    for (var index = 0; index < _playlists.length; index++) {
+      final playlist = _playlists[index];
+      if (!playlist.songIds.contains(oldSong.id)) continue;
+      _playlists[index] = Playlist(
+        id: playlist.id,
+        name: playlist.name,
+        songIds: playlist.songIds
+            .map((id) => id == oldSong.id ? newSong.id : id)
+            .toList(),
+      );
+    }
+  }
+
+  void _removeSongData(Song song) {
+    _songs.removeWhere((item) => item.id == song.id);
+    _folderGroupsCache = null;
+    _favorites.remove(song.id);
+    for (var index = 0; index < _playlists.length; index++) {
+      final playlist = _playlists[index];
+      if (!playlist.songIds.contains(song.id)) continue;
+      _playlists[index] = Playlist(
+        id: playlist.id,
+        name: playlist.name,
+        songIds: playlist.songIds.where((id) => id != song.id).toList(),
+      );
+    }
+  }
+
+  Future<void> _setSongAsRingtone(Song song) async {
+    final path = song.path;
+    if (path == null) return;
+    try {
+      await MusicLibraryService.setAsRingtone(path);
+      if (mounted) _showMessage('Ringtone updated.');
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showMessage(error.message ?? 'Could not set the ringtone.');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not set the ringtone: $error');
     }
   }
 
@@ -704,18 +962,99 @@ class _HomeScreenState extends State<HomeScreen> {
                   PopupMenuButton<String>(
                     tooltip: context.tr('Song options'),
                     onSelected: (action) {
+                      if (action == 'play') unawaited(_playSong(song));
+                      if (action == 'play_next') {
+                        unawaited(_playNext(song));
+                      }
                       if (action == 'queue') unawaited(_enqueueSong(song));
                       if (action == 'playlist') unawaited(_addToPlaylist(song));
+                      if (action == 'details') _showSongDetails(song);
+                      if (action == 'rename') unawaited(_renameSong(song));
+                      if (action == 'delete') unawaited(_removeSong(song));
+                      if (action == 'ringtone') {
+                        unawaited(_setSongAsRingtone(song));
+                      }
                     },
-                    itemBuilder: (context) => const [
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'play',
+                        child: ListTile(
+                          leading: const Icon(Icons.play_arrow_rounded),
+                          title: Text(context.tr('Play now')),
+                          dense: true,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'play_next',
+                        child: ListTile(
+                          leading: const Icon(Icons.skip_next_rounded),
+                          title: Text(context.tr('Play next')),
+                          dense: true,
+                        ),
+                      ),
                       PopupMenuItem(
                         value: 'queue',
-                        child: Text('Add to queue'),
+                        child: ListTile(
+                          leading: const Icon(Icons.queue_music_rounded),
+                          title: Text(context.tr('Add to queue')),
+                          dense: true,
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'playlist',
-                        child: Text('Add to playlist'),
+                        child: ListTile(
+                          leading: const Icon(Icons.playlist_add_rounded),
+                          title: Text(context.tr('Add to playlist')),
+                          dense: true,
+                        ),
                       ),
+                      PopupMenuItem(
+                        value: 'details',
+                        child: ListTile(
+                          leading: const Icon(Icons.info_outline_rounded),
+                          title: Text(context.tr('Track details')),
+                          dense: true,
+                        ),
+                      ),
+                      if (MusicLibraryService.isManagedMusicPath(song.path))
+                        PopupMenuItem(
+                          value: 'rename',
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.drive_file_rename_outline,
+                            ),
+                            title: Text(context.tr('Rename')),
+                            dense: true,
+                          ),
+                        ),
+                      if (song.isLocal)
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            leading: const Icon(Icons.delete_outline_rounded),
+                            title: Text(
+                              context.tr(
+                                MusicLibraryService.isManagedMusicPath(
+                                      song.path,
+                                    )
+                                    ? 'Delete imported file'
+                                    : 'Remove from library',
+                              ),
+                            ),
+                            dense: true,
+                          ),
+                        ),
+                      if (Platform.isAndroid && song.isLocal)
+                        PopupMenuItem(
+                          value: 'ringtone',
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.notifications_active_outlined,
+                            ),
+                            title: Text(context.tr('Set as ringtone')),
+                            dense: true,
+                          ),
+                        ),
                     ],
                   ),
                 ],
@@ -1262,6 +1601,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     setState(() {
                       _myMusicSection = section;
                       if (section != 'Playlists') _openPlaylistId = null;
+                      if (section != 'Folders') _openFolderPath = null;
                     });
                   },
                 ),
@@ -1447,41 +1787,55 @@ class _HomeScreenState extends State<HomeScreen> {
     required String subtitle,
     required IconData icon,
     required Map<String, List<Song>> groups,
+    ValueChanged<String>? onGroupSelected,
     String Function(String key)? labelFor,
     Widget Function(Song song)? leadingForSong,
-  }) => ListView(
-    padding: const EdgeInsets.all(20),
-    children: [
-      _pageTitle(title, subtitle),
-      const SizedBox(height: 18),
-      if (groups.isEmpty)
-        _emptyState(icon, 'Nothing here yet', 'Add music to see it here.')
-      else
-        ...groups.entries.map(
-          (group) => Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            color: AppTheme.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: ExpansionTile(
-              leading:
-                  leadingForSong?.call(group.value.first) ??
-                  Icon(icon, color: AppTheme.gold),
-              title: Text(
-                labelFor?.call(group.key) ?? group.key,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                '${group.value.length} ${group.value.length == 1 ? 'track' : 'tracks'}',
-              ),
-              children: group.value.map(_songTile).toList(),
-            ),
+  }) {
+    final entries = groups.entries.toList(growable: false);
+    return ListView.builder(
+      padding: const EdgeInsets.all(20),
+      itemCount: entries.isEmpty ? 2 : entries.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) return _pageTitle(title, subtitle);
+        if (index == 1) {
+          return entries.isEmpty
+              ? _emptyState(
+                  icon,
+                  'Nothing here yet',
+                  'Add music to see it here.',
+                )
+              : const SizedBox(height: 18);
+        }
+        final group = entries[index - 2];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          color: AppTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
           ),
-        ),
-    ],
-  );
+          child: ListTile(
+            onTap: onGroupSelected == null
+                ? null
+                : () => onGroupSelected(group.key),
+            leading:
+                leadingForSong?.call(group.value.first) ??
+                Icon(icon, color: AppTheme.gold),
+            title: Text(
+              labelFor?.call(group.key) ?? group.key,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${group.value.length} ${group.value.length == 1 ? 'track' : 'tracks'}',
+            ),
+            trailing: onGroupSelected == null
+                ? null
+                : const Icon(Icons.chevron_right_rounded),
+          ),
+        );
+      },
+    );
+  }
 
   Widget _groupedGridTab({
     required String title,
@@ -1678,13 +2032,51 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _foldersTab() {
-    final tracks = _songs.where((song) => song.isLocal);
-    final folders = _groupSongs(tracks, (song) => File(song.path!).parent.path);
+    final folders = _folderGroupsCache ??= _groupSongs(
+      _songs.where((song) => song.isLocal),
+      (song) => File(song.path!).parent.path,
+    );
+    final selectedPath = _openFolderPath;
+    final selectedSongs = selectedPath == null ? null : folders[selectedPath];
+    if (selectedPath != null && selectedSongs != null) {
+      final songs = selectedSongs;
+      final folderName = selectedPath
+          .split(RegExp(r'[\\/]'))
+          .where((part) => part.isNotEmpty)
+          .last;
+      return Column(
+        children: [
+          ListTile(
+            leading: IconButton(
+              tooltip: context.tr('Back to folders'),
+              onPressed: () => setState(() => _openFolderPath = null),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            title: Text(
+              folderName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              '${songs.length} ${songs.length == 1 ? 'track' : 'tracks'}',
+            ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              itemCount: songs.length,
+              itemBuilder: (context, index) => _songTile(songs[index]),
+            ),
+          ),
+        ],
+      );
+    }
     return _groupedSongsTab(
       title: 'Folders',
       subtitle: 'Browse music by its folder on this device.',
       icon: Icons.folder_rounded,
       groups: folders,
+      onGroupSelected: (path) => setState(() => _openFolderPath = path),
       labelFor: (path) =>
           path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).last,
     );
@@ -2430,6 +2822,49 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
       FilledButton(
         onPressed: () => Navigator.pop(context, _controller.text.trim()),
         child: const Text('Create'),
+      ),
+    ],
+  );
+}
+
+class _RenameSongDialog extends StatefulWidget {
+  const _RenameSongDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameSongDialog> createState() => _RenameSongDialogState();
+}
+
+class _RenameSongDialogState extends State<_RenameSongDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.tr('Rename')),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      maxLength: 120,
+      decoration: InputDecoration(hintText: context.tr('Track name')),
+      onSubmitted: (value) => Navigator.pop(context, value.trim()),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.tr('Cancel')),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text.trim()),
+        child: Text(context.tr('Save')),
       ),
     ],
   );

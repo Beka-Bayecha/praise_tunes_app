@@ -3,15 +3,20 @@ package com.praisetunes.app
 import android.Manifest
 import android.content.ContentUris
 import android.content.Intent
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import android.media.RingtoneManager
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.util.Locale
 
@@ -26,6 +31,14 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "scanDeviceMusic" -> scanWithPermission(result)
+                    "setAsRingtone" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("invalid_path", "A music file is required.", null)
+                        } else {
+                            setAsRingtone(path, result)
+                        }
+                    }
                     "openAppSettings" -> {
                         startActivity(
                             Intent(
@@ -38,6 +51,76 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun setAsRingtone(path: String, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.error(
+                "unsupported_android_version",
+                "Setting a ringtone requires Android 10 or later.",
+                null,
+            )
+            return
+        }
+        if (!Settings.System.canWrite(this)) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            result.error(
+                "write_settings_required",
+                "Allow PraiseTunes to modify system settings, then try again.",
+                null,
+            )
+            return
+        }
+        Thread {
+            var ringtoneUri: Uri? = null
+            try {
+                val sourceUri = Uri.parse(path)
+                val sourceName = sourceUri.lastPathSegment.orEmpty()
+                val extension = Regex("\\.[A-Za-z0-9]{2,5}$")
+                    .find(sourceName)
+                    ?.value
+                    ?: ".mp3"
+                val mimeType = contentResolver.getType(sourceUri) ?: "audio/mpeg"
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "PraiseTunes_${System.currentTimeMillis()}$extension")
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.Audio.Media.IS_RINGTONE, true)
+                    put(MediaStore.Audio.Media.IS_NOTIFICATION, false)
+                    put(MediaStore.Audio.Media.IS_ALARM, false)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_RINGTONES)
+                }
+                ringtoneUri = contentResolver.insert(
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    values,
+                ) ?: throw IllegalStateException("Could not create ringtone file.")
+
+                val input = if (path.startsWith("content://")) {
+                    contentResolver.openInputStream(sourceUri)
+                } else {
+                    val filePath = if (path.startsWith("file://")) sourceUri.path else path
+                    filePath?.let { FileInputStream(File(it)) }
+                } ?: throw IllegalStateException("Could not read the selected audio file.")
+                input.use { source ->
+                    val output = contentResolver.openOutputStream(ringtoneUri!!, "w")
+                        ?: throw IllegalStateException("Could not write the ringtone file.")
+                    output.use { source.copyTo(it) }
+                }
+                RingtoneManager.setActualDefaultRingtoneUri(
+                    this,
+                    RingtoneManager.TYPE_RINGTONE,
+                    ringtoneUri,
+                )
+                result.success(null)
+            } catch (error: Exception) {
+                ringtoneUri?.let { contentResolver.delete(it, null, null) }
+                result.error("ringtone_failed", error.message, null)
+            }
+        }.start()
     }
 
     private fun scanWithPermission(result: MethodChannel.Result) {

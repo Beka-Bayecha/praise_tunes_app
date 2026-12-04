@@ -39,6 +39,21 @@ class Song {
 
   bool get isSupabaseMusic => audioPath?.isNotEmpty == true;
 
+  Song copyWith({String? title, String? path}) => Song(
+    title: title ?? this.title,
+    artist: artist,
+    category: category,
+    icon: icon,
+    path: path ?? this.path,
+    artworkPath: artworkPath,
+    artworkUrl: artworkUrl,
+    album: album,
+    dominantColor: dominantColor,
+    supabaseId: supabaseId,
+    audioPath: audioPath,
+    source: source,
+  );
+
   Map<String, String> toJson() {
     final json = <String, String>{
       'title': title,

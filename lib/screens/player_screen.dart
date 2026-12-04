@@ -106,6 +106,20 @@ class _PlayerScreenState extends State<PlayerScreen>
     return '$minutes:$seconds';
   }
 
+  ButtonStyle _roundIconStyle({bool selected = false}) => IconButton.styleFrom(
+    foregroundColor: selected ? Colors.white : Colors.white70,
+    backgroundColor: selected
+        ? AppTheme.primary.withValues(alpha: 0.26)
+        : Colors.white.withValues(alpha: 0.09),
+    side: BorderSide(
+      color: selected
+          ? AppTheme.primary.withValues(alpha: 0.7)
+          : Colors.white.withValues(alpha: 0.16),
+    ),
+    shape: const CircleBorder(),
+    fixedSize: const Size(46, 46),
+  );
+
   Color _albumAccent(Song? song, Color fallback) {
     final value = song?.dominantColor;
     if (value == null || value.isEmpty) return fallback;
@@ -386,6 +400,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               tooltip: context.tr('Close player'),
               onPressed: () => Navigator.of(context).maybePop(),
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+              style: _roundIconStyle(),
             ),
           ),
         ),
@@ -394,8 +409,19 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.music_note_rounded, size: 20),
-                const SizedBox(width: 8),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.1),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.16),
+                    ),
+                  ),
+                  child: const Icon(Icons.music_note_rounded, size: 19),
+                ),
+                const SizedBox(width: 10),
                 Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -426,6 +452,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 tooltip: context.tr('Up next'),
                 onPressed: widget.onQueue,
                 icon: const Icon(Icons.queue_music_rounded),
+                style: _roundIconStyle(),
               ),
               PopupMenuButton<String>(
                 tooltip: context.tr('More options'),
@@ -487,6 +514,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           widget.onFavorite(song);
           setState(() => _isFavorite = !_isFavorite);
         },
+        style: _roundIconStyle(selected: _isFavorite),
         icon: Icon(
           _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
           color: _isFavorite ? AppTheme.primary : Colors.white,
@@ -567,7 +595,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               ),
               onPressed: () => unawaited(widget.service.toggleShuffle()),
               icon: const Icon(Icons.shuffle_rounded),
-              color: enabled ? Colors.white : Colors.white70,
+              style: _roundIconStyle(selected: enabled),
             );
           },
         ),
@@ -577,29 +605,28 @@ class _PlayerScreenState extends State<PlayerScreen>
           tooltip: context.tr('Previous track'),
           onPressed: widget.service.skipToPrevious,
           icon: const Icon(Icons.skip_previous_rounded),
-          iconSize: 36,
-          color: Colors.white,
+          iconSize: 32,
+          style: _roundIconStyle(),
         ),
       ),
       StreamBuilder<PlayerState>(
         stream: _player.playerStateStream,
         builder: (context, snapshot) {
           final playing = snapshot.data?.playing ?? false;
-          return Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 1.5),
+          return IconButton.filled(
+            tooltip: context.tr(playing ? 'Pause' : 'Play'),
+            onPressed: widget.service.togglePlayback,
+            icon: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
             ),
-            child: IconButton(
-              tooltip: context.tr(playing ? 'Pause' : 'Play'),
-              onPressed: widget.service.togglePlayback,
-              icon: Icon(
-                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              ),
-              iconSize: 42,
-              color: Colors.white,
+            iconSize: 42,
+            style: IconButton.styleFrom(
+              foregroundColor: AppTheme.background,
+              backgroundColor: Colors.white,
+              fixedSize: const Size(78, 78),
+              shape: const CircleBorder(),
+              elevation: 12,
+              shadowColor: Colors.white.withValues(alpha: 0.4),
             ),
           );
         },
@@ -609,8 +636,8 @@ class _PlayerScreenState extends State<PlayerScreen>
           tooltip: context.tr('Next track'),
           onPressed: widget.service.skipToNext,
           icon: const Icon(Icons.skip_next_rounded),
-          iconSize: 36,
-          color: Colors.white,
+          iconSize: 32,
+          style: _roundIconStyle(),
         ),
       ),
       Expanded(
@@ -631,7 +658,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ? Icons.repeat_one_rounded
                     : Icons.repeat_rounded,
               ),
-              color: mode == LoopMode.off ? Colors.white70 : Colors.white,
+              style: _roundIconStyle(selected: mode != LoopMode.off),
             );
           },
         ),

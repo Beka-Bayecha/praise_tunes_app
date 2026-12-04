@@ -24,7 +24,6 @@ Future<void> _pumpUi(WidgetTester tester) async {
 
 Future<void> _pumpApp(WidgetTester tester) async {
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 1700));
   await tester.pump(const Duration(milliseconds: 400));
 }
 
@@ -60,6 +59,30 @@ void main() {
     restoredAppearance.dispose();
   });
 
+  test(
+    'six additional languages map to supported locales and labels',
+    () async {
+      final appearance = AppAppearance();
+      const languages = {
+        'Español': 'es',
+        'Français': 'fr',
+        'العربية': 'ar',
+        'हिन्दी': 'hi',
+        'Português': 'pt',
+        '中文': 'zh',
+      };
+      for (final entry in languages.entries) {
+        await appearance.setLanguage(entry.key);
+        expect(appearance.locale, Locale(entry.value));
+        expect(
+          AppTranslations.translate(entry.key, 'Play next'),
+          isNot('Play next'),
+        );
+      }
+      appearance.dispose();
+    },
+  );
+
   test('music player persists newly played songs', () async {
     final service = MusicPlayerService();
     final song = Song(
@@ -90,10 +113,8 @@ void main() {
 
   testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
-    expect(find.byKey(const ValueKey('launch-icon')), findsOneWidget);
-    expect(find.byKey(const ValueKey('launch-title')), findsOneWidget);
-    expect(find.byKey(const ValueKey('launch-title-fade')), findsOneWidget);
-    expect(find.byKey(const ValueKey('launch-title-slide')), findsOneWidget);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('launch-icon')), findsNothing);
     await _pumpApp(tester);
 
     expect(find.text('My Music'), findsWidgets);
@@ -368,6 +389,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('local track options show queue actions and track details', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_praise_tunes_songs': jsonEncode([
+        {
+          'title': 'Menu Song',
+          'artist': 'Menu Artist',
+          'category': 'Worship',
+          'icon': '♫',
+          'path': 'content://media/external/audio/media/menu-song',
+        },
+      ]),
+    });
+
+    await tester.pumpWidget(const PraiseTunesApp());
+    await _pumpApp(tester);
+    await tester.tap(find.byTooltip('Song options').first);
+    await _pumpUi(tester);
+
+    expect(find.text('Play now'), findsOneWidget);
+    expect(find.text('Play next'), findsOneWidget);
+    expect(find.text('Add to queue'), findsOneWidget);
+    expect(find.text('Add to playlist'), findsOneWidget);
+    expect(find.text('Track details'), findsOneWidget);
+    expect(find.text('Remove from library'), findsOneWidget);
+
+    await tester.tap(find.text('Track details'));
+    await _pumpUi(tester);
+    expect(find.text('Menu Song'), findsWidgets);
+    expect(find.text('Menu Artist'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Albums displays album metadata for local tracks', (
     WidgetTester tester,
   ) async {
@@ -456,8 +511,15 @@ void main() {
     await restoredAppearance.load();
     expect(restoredAppearance.language, 'Afaan Oromo');
     await restoredAppearance.setLanguage('Amharic');
-    restoredAppearance.dispose();
     expect(preferences.getString('praisetunes_language'), 'Amharic');
+    await restoredAppearance.setLanguage('Español');
+    expect(restoredAppearance.locale, const Locale('es'));
+    expect(
+      AppTranslations.translate('Español', 'Play next'),
+      'Reproducir a continuación',
+    );
+    expect(preferences.getString('praisetunes_language'), 'Español');
+    restoredAppearance.dispose();
   });
 
   testWidgets('local profile creation sign-in logout and removal work', (

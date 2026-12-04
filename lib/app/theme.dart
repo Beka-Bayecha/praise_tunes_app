@@ -203,7 +203,14 @@ class AppAppearance extends ChangeNotifier {
   ThemeMode get themeMode => _isLightMode ? ThemeMode.light : ThemeMode.dark;
   String get language => _language;
   Locale get locale => switch (_language) {
+    'Afaan Oromo' => const Locale('en'),
     'Amharic' => const Locale('am'),
+    'Español' => const Locale('es'),
+    'Français' => const Locale('fr'),
+    'العربية' => const Locale('ar'),
+    'हिन्दी' => const Locale('hi'),
+    'Português' => const Locale('pt'),
+    '中文' => const Locale('zh'),
     _ => const Locale('en'),
   };
   Color get activeAccent =>

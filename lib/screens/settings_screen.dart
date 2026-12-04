@@ -322,22 +322,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final selected = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Language'),
+        title: Text(context.tr('Language')),
         children: [
           RadioGroup<String>(
             groupValue: widget.appearance.language,
             onChanged: (value) => Navigator.of(context).pop(value),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: ['English', 'Afaan Oromo', 'Amharic']
-                  .map(
-                    (language) => RadioListTile<String>(
-                      value: language,
-                      title: Text(language),
-                      activeColor: AppTheme.primary,
-                    ),
-                  )
-                  .toList(),
+              children:
+                  [
+                        'English',
+                        'Afaan Oromo',
+                        'Amharic',
+                        'Español',
+                        'Français',
+                        'العربية',
+                        'हिन्दी',
+                        'Português',
+                        '中文',
+                      ]
+                      .map(
+                        (language) => RadioListTile<String>(
+                          value: language,
+                          title: Text(language),
+                          activeColor: AppTheme.primary,
+                        ),
+                      )
+                      .toList(),
             ),
           ),
         ],
@@ -776,7 +787,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _SettingsTile(
               icon: Icons.language_rounded,
               title: 'Language',
-              subtitle: 'English, Afaan Oromo, Amharic',
+              subtitle: context.tr('9 languages available'),
               value: widget.appearance.language,
               onTap: _showLanguagePicker,
               showDivider: false,
@@ -857,7 +868,7 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    title,
+    context.tr(title),
     style: TextStyle(
       color: AppTheme.gold,
       fontSize: 10,
@@ -919,11 +930,11 @@ class _SettingsTile extends StatelessWidget {
           child: Icon(icon, color: AppTheme.gold, size: 21),
         ),
         title: Text(
-          title,
+          context.tr(title),
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          subtitle,
+          context.tr(subtitle),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
