@@ -7,6 +7,7 @@ import 'localized_text.dart' hide Text;
 import 'theme.dart';
 import '../screens/home_screen.dart';
 import '../services/audio_service.dart';
+import '../widgets/startup_splash.dart';
 
 class PraiseTunesApp extends StatefulWidget {
   const PraiseTunesApp({this.audioService, super.key});
@@ -89,6 +90,12 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
                   .copyWith(disableAnimations: !_appearance.animationsEnabled),
               child: child ?? const SizedBox.shrink(),
             ),
+          ),
+          MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(disableAnimations: !_appearance.animationsEnabled),
+            child: const StartupSplash(key: ValueKey('startup-splash')),
           ),
         ],
       ),

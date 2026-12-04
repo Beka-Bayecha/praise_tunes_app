@@ -114,13 +114,17 @@ void main() {
   testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
     await tester.pump();
-    expect(find.byKey(const ValueKey('launch-icon')), findsNothing);
+    expect(find.byKey(const ValueKey('startup-splash-logo')), findsOneWidget);
     await _pumpApp(tester);
 
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
-    expect(find.text('PraiseTunes'), findsOneWidget);
+    expect(find.text('PraiseTunes'), findsWidgets);
     expect(find.text('Your collection, all in one place.'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 2100));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
   });
 
   testWidgets('light mode can be toggled from appearance settings', (
@@ -587,7 +591,7 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpApp(tester);
 
-    expect(find.text('PraiseTunes'), findsOneWidget);
+    expect(find.text('PraiseTunes'), findsWidgets);
     expect(find.text('Grace User'), findsNothing);
     expect(find.text('LOCAL PROFILE'), findsNothing);
     expect(find.byTooltip('Profile & account'), findsNothing);
