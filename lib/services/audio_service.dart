@@ -25,6 +25,7 @@ class MusicPlayerService extends audio.BaseAudioHandler
     _settingsReady = _loadPlaybackSettings();
 
     _indexSubscription = player.currentIndexStream.listen((index) {
+      if (_queueMutationInProgress) return;
       final nextIndex = index ?? 0;
       if (nextIndex != currentIndex) _stopCrossfade();
       currentIndex = nextIndex;
@@ -85,6 +86,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
   bool _autoplayEnabled = true;
   bool _resumeEnabled = true;
   bool _disposed = false;
+  bool _queuePreparationInProgress = false;
+  bool _queueMutationInProgress = false;
   String? _playbackError;
   String equalizerPreset = 'Custom';
   bool hasSavedEqualizerSettings = false;
@@ -107,13 +110,13 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
   @override
   void notifyListeners() {
-    if (_disposed) return;
+    if (_disposed || _queueMutationInProgress) return;
     _publishNotificationState();
     super.notifyListeners();
   }
 
   void _publishNotificationState() {
-    if (_disposed) return;
+    if (_disposed || _queueMutationInProgress) return;
     final items = songQueue.map(_mediaItemForSong).toList();
     if (!listEquals(items, _publishedQueue)) {
       _publishedQueue = items;
@@ -550,7 +553,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
           : 0,
     );
 
-    final sources = await Future.wait(restoredQueue.map(_audioSource));
+    final selectedSong = restoredQueue[index];
+    final source = await _audioSource(selectedSong);
 
     if (requestGeneration != _playbackRequestGeneration ||
         songQueue.isNotEmpty ||
@@ -560,8 +564,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
     try {
       await player.setAudioSources(
-        sources,
-        initialIndex: index,
+        [source],
+        initialIndex: 0,
         initialPosition: position,
       );
     } on PlayerInterruptedException {
@@ -576,14 +580,20 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
     songQueue
       ..clear()
-      ..addAll(restoredQueue);
-
-    currentIndex = index;
+      ..add(selectedSong);
+    currentIndex = 0;
     notifyListeners();
 
     if (decoded['wasPlaying'] == true) {
       unawaited(_startPlayback());
     }
+    unawaited(
+      _prepareRemainingQueue(
+        restoredQueue,
+        selectedIndex: index,
+        requestGeneration: requestGeneration,
+      ),
+    );
 
     return true;
   }
@@ -605,37 +615,11 @@ class MusicPlayerService extends audio.BaseAudioHandler
         throw StateError('This song does not have a playable audio source.');
       }
 
-      final preparedSources = await Future.wait(
-        playableSongs.map((song) async {
-          try {
-            return (song: song, source: await _audioSource(song));
-          } on Exception catch (error) {
-            if (song.id == selected.id) rethrow;
-            debugPrint(
-              'Could not prepare "${song.title}" for the playback queue: '
-              '$error',
-            );
-            return null;
-          }
-        }),
-      );
+      final selectedSource = await _audioSource(selected);
       if (requestGeneration != _playbackRequestGeneration) return;
 
-      final availableSources = preparedSources
-          .whereType<({Song song, AudioSource source})>()
-          .toList();
-      final availableSelectedIndex = availableSources.indexWhere(
-        (entry) => entry.song.id == selected.id,
-      );
-      if (availableSelectedIndex < 0) {
-        throw StateError('This song does not have a playable audio source.');
-      }
-
       try {
-        await player.setAudioSources(
-          availableSources.map((entry) => entry.source).toList(),
-          initialIndex: availableSelectedIndex,
-        );
+        await player.setAudioSources([selectedSource]);
       } on PlayerInterruptedException {
         if (requestGeneration != _playbackRequestGeneration) return;
         rethrow;
@@ -644,15 +628,91 @@ class MusicPlayerService extends audio.BaseAudioHandler
 
       songQueue
         ..clear()
-        ..addAll(availableSources.map((entry) => entry.song));
+        ..add(selected);
 
-      currentIndex = availableSelectedIndex;
+      currentIndex = 0;
 
       unawaited(_startPlayback());
       _scheduleSessionSave();
       notifyListeners();
+      unawaited(
+        _prepareRemainingQueue(
+          playableSongs,
+          selectedIndex: selectedIndex,
+          requestGeneration: requestGeneration,
+        ),
+      );
     } finally {
       _pendingPlaybackLoads--;
+    }
+  }
+
+  Future<void> _prepareRemainingQueue(
+    List<Song> songs, {
+    required int selectedIndex,
+    required int requestGeneration,
+  }) async {
+    if (songs.length <= 1) return;
+    _queuePreparationInProgress = true;
+    try {
+      final prepared = await Future.wait(
+        songs.asMap().entries.map((entry) async {
+          if (entry.key == selectedIndex) return null;
+          final song = entry.value;
+          try {
+            return (song: song, source: await _audioSource(song));
+          } on Exception catch (error) {
+            debugPrint(
+              'Could not prepare "${song.title}" for the playback queue: '
+              '$error',
+            );
+            return null;
+          }
+        }),
+      );
+      if (_disposed || requestGeneration != _playbackRequestGeneration) return;
+
+      final previous = prepared
+          .take(selectedIndex)
+          .whereType<({Song song, AudioSource source})>()
+          .toList();
+      final following = prepared
+          .skip(selectedIndex + 1)
+          .whereType<({Song song, AudioSource source})>()
+          .toList();
+
+      _queueMutationInProgress = true;
+      try {
+        if (following.isNotEmpty) {
+          await player.addAudioSources(
+            following.map((entry) => entry.source).toList(),
+          );
+          songQueue.addAll(following.map((entry) => entry.song));
+        }
+
+        if (previous.isNotEmpty) {
+          await player.insertAudioSources(
+            0,
+            previous.map((entry) => entry.source).toList(),
+          );
+          songQueue.insertAll(0, previous.map((entry) => entry.song));
+          currentIndex = player.currentIndex ?? currentIndex + previous.length;
+        }
+      } finally {
+        _queueMutationInProgress = false;
+      }
+
+      if (following.isNotEmpty || previous.isNotEmpty) {
+        _scheduleSessionSave();
+        notifyListeners();
+      }
+    } catch (error) {
+      debugPrint('Could not finish preparing the playback queue: $error');
+    } finally {
+      if (requestGeneration == _playbackRequestGeneration) {
+        _queuePreparationInProgress = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -670,6 +730,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
       return;
     }
 
+    _playbackRequestGeneration++;
+    _queuePreparationInProgress = false;
     final source = await _audioSource(song);
 
     await player.addAudioSource(source);
@@ -693,6 +755,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
       return;
     }
 
+    _playbackRequestGeneration++;
+    _queuePreparationInProgress = false;
     _stopCrossfade();
     final existingIndex = songQueue.indexWhere((item) => item.id == song.id);
     if (existingIndex == currentIndex) return;
@@ -741,6 +805,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
   Future<void> playAt(int index) async {
     if (index < 0 || index >= songQueue.length) return;
 
+    _playbackRequestGeneration++;
+    _queuePreparationInProgress = false;
     _stopCrossfade();
 
     await player.seek(Duration.zero, index: index);
@@ -750,6 +816,11 @@ class MusicPlayerService extends audio.BaseAudioHandler
   @override
   Future<void> skipToNext() async {
     _stopCrossfade();
+
+    if (_queuePreparationInProgress &&
+        currentIndex + 1 >= player.audioSources.length) {
+      return;
+    }
 
     if (currentIndex + 1 < songQueue.length || _autoplayEnabled) {
       await player.seekToNext();
@@ -770,6 +841,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
   Future<void> removeFromQueue(int index) async {
     if (index < 0 || index >= songQueue.length) return;
 
+    _playbackRequestGeneration++;
+    _queuePreparationInProgress = false;
     _stopCrossfade();
 
     if (songQueue.length > 1) {
@@ -795,6 +868,8 @@ class MusicPlayerService extends audio.BaseAudioHandler
       return;
     }
 
+    _playbackRequestGeneration++;
+    _queuePreparationInProgress = false;
     _stopCrossfade();
 
     await player.moveAudioSource(oldIndex, newIndex);
