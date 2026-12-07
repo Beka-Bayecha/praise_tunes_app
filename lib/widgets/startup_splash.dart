@@ -195,14 +195,9 @@ class _StartupSplashState extends State<StartupSplash> {
       _controller = prebuilt;
 
       if (StartupSplash._prebuiltPageReady) {
-        // Page finished loading before the widget even mounted — skip cover
-        // and kick off the animation immediately on the first frame.
+        // Page finished loading before the widget even mounted — skip cover.
         _isPageReady = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _controller?.runJavaScript('runSplashAnimation()').ignore();
-          _scheduleDismiss();
-        });
+        _scheduleDismiss();
       } else {
         // Page is still loading; wait for the pre-built completer.
         _fallbackTimer = Timer(_fallbackTimeout, _handleFallbackTimeout);
@@ -295,10 +290,6 @@ class _StartupSplashState extends State<StartupSplash> {
   void _handlePageFinished() {
     if (!mounted) return;
     _fallbackTimer?.cancel();
-    // Fire the JS that resets and unpauses all CSS animations from t=0.
-    // This runs before the cover is removed so the animation clock starts
-    // exactly when the user first sees the SVG.
-    _controller?.runJavaScript('runSplashAnimation()').ignore();
     if (!_isPageReady) {
       setState(() => _isPageReady = true);
     }
