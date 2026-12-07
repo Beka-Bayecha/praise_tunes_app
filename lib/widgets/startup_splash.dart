@@ -88,8 +88,10 @@ class _StartupSplashState extends State<StartupSplash> {
   Future<void> _configureWebView(WebViewController controller) async {
     try {
       final svgFuture = StartupSplash.preloadSvg();
+      // JavaScript must be enabled so CSS @keyframe animations inside the
+      // SVG run on both Android WebView and WKWebView (iOS).
       await Future.wait<void>([
-        controller.setJavaScriptMode(JavaScriptMode.disabled),
+        controller.setJavaScriptMode(JavaScriptMode.unrestricted),
         controller.setBackgroundColor(_backgroundColor),
         controller.setNavigationDelegate(
           NavigationDelegate(
@@ -110,31 +112,49 @@ class _StartupSplashState extends State<StartupSplash> {
   }
 
   String _htmlForSvg(String svg) =>
-      '''
-<!doctype html>
+      '''<!doctype html>
 <html>
 <head>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <style>
+    * { box-sizing: border-box; }
     html, body {
       width: 100%;
       height: 100%;
       margin: 0;
+      padding: 0;
       overflow: hidden;
       overscroll-behavior: none;
       -webkit-user-select: none;
       user-select: none;
       background: #14142B;
     }
+    .svg-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
     svg {
       display: block;
       width: 100%;
       height: 100%;
+      /* Ensure CSS keyframe animations are running (not paused by browser) */
+      animation-play-state: running;
+      will-change: transform, opacity;
+    }
+    /* Respect system reduced-motion preference */
+    @media (prefers-reduced-motion: reduce) {
+      svg * { animation: none !important; }
     }
   </style>
 </head>
 <body>
+<div class="svg-container">
 $svg
+</div>
 </body>
 </html>
 ''';

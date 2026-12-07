@@ -28,11 +28,13 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            splashScreen.setOnExitAnimationListener { splashScreenView ->
-                splashScreenView.remove()
-            }
-        }
+        // On Android 12+ (API 31+) we use the SplashScreen API.
+        // We do NOT set a custom exit-animation listener here — Flutter's engine
+        // automatically signals the system to dismiss the splash screen when it
+        // draws its first frame. Setting splashScreenView.remove() immediately
+        // would race against the first Flutter frame and can expose a blank window.
+        // The native splash shows a plain #14142B background (no static icon) so
+        // the handoff to the Flutter WebView animated SVG is seamless.
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
