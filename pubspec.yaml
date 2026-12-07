@@ -65,7 +65,7 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   assets:
-    - assets/images/praisetunes_app_icon.png
+    - assets/images/
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
@@ -107,6 +107,8 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: assets/images/praisetunes_app_icon.png
+  adaptive_icon_background: "#14142B"
+  adaptive_icon_foreground: assets/images/melos_icon_foreground.png
   remove_alpha_ios: true
   web:
     generate: true

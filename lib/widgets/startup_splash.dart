@@ -43,15 +43,13 @@ class _StartupSplashState extends State<StartupSplash>
       parent: _introController,
       curve: const Interval(0.18, 0.52, curve: Curves.easeOut),
     );
-    _brandOffset = Tween<Offset>(
-      begin: const Offset(0, 0.28),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _introController,
-        curve: const Interval(0.16, 0.72, curve: Curves.easeOutCubic),
-      ),
-    );
+    _brandOffset = Tween<Offset>(begin: const Offset(0, 0.28), end: Offset.zero)
+        .animate(
+          CurvedAnimation(
+            parent: _introController,
+            curve: const Interval(0.16, 0.72, curve: Curves.easeOutCubic),
+          ),
+        );
     _taglineOpacity = CurvedAnimation(
       parent: _introController,
       curve: const Interval(0.4, 0.78, curve: Curves.easeOut),
@@ -75,10 +73,7 @@ class _StartupSplashState extends State<StartupSplash>
       return const SizedBox.shrink();
     }
 
-    final logoSize = math.min(
-      224.0,
-      MediaQuery.sizeOf(context).width * 0.56,
-    );
+    final logoSize = math.min(224.0, MediaQuery.sizeOf(context).width * 0.56);
 
     return AnimatedOpacity(
       opacity: _isFading ? 0 : 1,
@@ -94,7 +89,11 @@ class _StartupSplashState extends State<StartupSplash>
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF030718), Color(0xFF07194C), Color(0xFF020510)],
+                colors: [
+                  Color(0xFF030718),
+                  Color(0xFF07194C),
+                  Color(0xFF020510),
+                ],
               ),
             ),
             child: Stack(
@@ -134,16 +133,13 @@ class _StartupSplashState extends State<StartupSplash>
                               ),
                             ],
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(38),
-                            child: Image.asset(
-                              'assets/images/praisetunes_app_icon.png',
-                              key: const ValueKey('startup-splash-logo'),
-                              width: logoSize,
-                              height: logoSize,
-                              fit: BoxFit.cover,
-                              filterQuality: FilterQuality.medium,
-                            ),
+                          child: Image.asset(
+                            'assets/images/melos_logo_dark.png',
+                            key: const ValueKey('startup-splash-logo'),
+                            width: logoSize,
+                            height: logoSize,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.medium,
                           ),
                         ),
                       ),
@@ -233,9 +229,7 @@ class _StartupSplashState extends State<StartupSplash>
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [color, color.withValues(alpha: 0)],
-          ),
+          gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
         ),
       );
 }

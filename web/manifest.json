@@ -1,11 +1,11 @@
 {
-    "name": "app",
-    "short_name": "app",
+    "name": "PraiseTunes",
+    "short_name": "PraiseTunes",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#050A28",
     "theme_color": "#00BFFF",
-    "description": "A new Flutter project.",
+    "description": "PraiseTunes music player",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
