@@ -46,6 +46,7 @@ class _SwipeRecordingMusicPlayerService extends MusicPlayerService {
 }
 
 class _FakeWebViewPlatform extends WebViewPlatform {
+  bool deferPageFinished = false;
   String? loadedHtml;
   _FakePlatformNavigationDelegate? navigationDelegate;
 
@@ -87,7 +88,9 @@ class _FakePlatformWebViewController extends PlatformWebViewController {
   @override
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {
     platform.loadedHtml = html;
-    platform.navigationDelegate?.onPageFinished?.call('about:blank');
+    if (!platform.deferPageFinished) {
+      platform.navigationDelegate?.onPageFinished?.call('about:blank');
+    }
   }
 }
 
@@ -201,7 +204,10 @@ void main() {
   });
 
   testWidgets('Melos app loads', (WidgetTester tester) async {
-    await tester.pumpWidget(const PraiseTunesApp());
+    final serviceFuture = Completer<MusicPlayerService>();
+    await tester.pumpWidget(
+      PraiseTunesApp(audioServiceFuture: serviceFuture.future),
+    );
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
@@ -209,16 +215,77 @@ void main() {
     expect(_webViewPlatform.loadedHtml, contains('class="m"'));
     expect(_webViewPlatform.loadedHtml, contains('class="n"'));
     expect(_webViewPlatform.loadedHtml, contains('class="w"'));
+    expect(find.text('My Music'), findsNothing);
     expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
+    serviceFuture.complete(_SwipeRecordingMusicPlayerService());
+    await tester.pump();
     await _pumpApp(tester);
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
     expect(find.text('Melos'), findsWidgets);
     expect(find.text('Your collection, all in one place.'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 2500));
+    await tester.pump(const Duration(milliseconds: 3400));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
+  });
+
+  testWidgets('startup splash plays for 4 seconds from visibility and waits for services', (
+    WidgetTester tester,
+  ) async {
+    _webViewPlatform.deferPageFinished = true;
+    final serviceFuture = Completer<MusicPlayerService>();
+    await tester.pumpWidget(
+      PraiseTunesApp(audioServiceFuture: serviceFuture.future),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+    expect(find.byKey(const ValueKey('startup-splash-cover')), findsOneWidget);
+
+    // Timer must not start before the SVG becomes visible.
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.byKey(const ValueKey('startup-splash-cover')), findsOneWidget);
+
+    _webViewPlatform.navigationDelegate?.onPageFinished?.call('about:blank');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('startup-splash-cover')), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 3900));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+
+    serviceFuture.complete(_SwipeRecordingMusicPlayerService());
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
+    expect(find.text('My Music'), findsWidgets);
+  });
+
+  testWidgets('startup splash falls back cleanly if WebView never finishes loading', (
+    WidgetTester tester,
+  ) async {
+    _webViewPlatform.deferPageFinished = true;
+    final serviceFuture = Completer<MusicPlayerService>()
+      ..complete(_SwipeRecordingMusicPlayerService());
+    await tester.pumpWidget(
+      PraiseTunesApp(audioServiceFuture: serviceFuture.future),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 8100));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
+    expect(find.text('My Music'), findsWidgets);
   });
 
   testWidgets('light mode can be toggled from appearance settings', (
