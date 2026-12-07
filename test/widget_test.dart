@@ -16,6 +16,9 @@ import 'package:app/screens/profile_screen.dart';
 import 'package:app/screens/settings_screen.dart';
 import 'package:app/services/audio_service.dart';
 import 'package:app/widgets/album_artwork.dart';
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
+
+late _FakeWebViewPlatform _webViewPlatform;
 
 Future<void> _pumpUi(WidgetTester tester) async {
   await tester.pump();
@@ -42,6 +45,75 @@ class _SwipeRecordingMusicPlayerService extends MusicPlayerService {
   }
 }
 
+class _FakeWebViewPlatform extends WebViewPlatform {
+  String? loadedHtml;
+  _FakePlatformNavigationDelegate? navigationDelegate;
+
+  @override
+  PlatformWebViewController createPlatformWebViewController(
+    PlatformWebViewControllerCreationParams params,
+  ) => _FakePlatformWebViewController(params, this);
+
+  @override
+  PlatformNavigationDelegate createPlatformNavigationDelegate(
+    PlatformNavigationDelegateCreationParams params,
+  ) => _FakePlatformNavigationDelegate(params);
+
+  @override
+  PlatformWebViewWidget createPlatformWebViewWidget(
+    PlatformWebViewWidgetCreationParams params,
+  ) => _FakePlatformWebViewWidget(params);
+}
+
+class _FakePlatformWebViewController extends PlatformWebViewController {
+  _FakePlatformWebViewController(super.params, this.platform)
+    : super.implementation();
+
+  final _FakeWebViewPlatform platform;
+
+  @override
+  Future<void> setJavaScriptMode(JavaScriptMode javaScriptMode) async {}
+
+  @override
+  Future<void> setBackgroundColor(Color color) async {}
+
+  @override
+  Future<void> setPlatformNavigationDelegate(
+    PlatformNavigationDelegate handler,
+  ) async {
+    platform.navigationDelegate = handler as _FakePlatformNavigationDelegate;
+  }
+
+  @override
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
+    platform.loadedHtml = html;
+    platform.navigationDelegate?.onPageFinished?.call('about:blank');
+  }
+}
+
+class _FakePlatformNavigationDelegate extends PlatformNavigationDelegate {
+  _FakePlatformNavigationDelegate(super.params) : super.implementation();
+
+  PageEventCallback? onPageFinished;
+
+  @override
+  Future<void> setOnPageFinished(PageEventCallback onPageFinished) async {
+    this.onPageFinished = onPageFinished;
+  }
+
+  @override
+  Future<void> setOnWebResourceError(
+    WebResourceErrorCallback onWebResourceError,
+  ) async {}
+}
+
+class _FakePlatformWebViewWidget extends PlatformWebViewWidget {
+  _FakePlatformWebViewWidget(super.params) : super.implementation();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}
+
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('Settings').last);
   await _pumpUi(tester);
@@ -50,6 +122,8 @@ Future<void> _openSettings(WidgetTester tester) async {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    _webViewPlatform = _FakeWebViewPlatform();
+    WebViewPlatform.instance = _webViewPlatform;
   });
 
   test('light mode preference is persisted and restored', () async {
@@ -129,17 +203,22 @@ void main() {
   testWidgets('Melos app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
     await tester.pump();
-    expect(find.byKey(const ValueKey('startup-splash-logo')), findsOneWidget);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
+    expect(_webViewPlatform.loadedHtml, contains('@keyframes d'));
+    expect(_webViewPlatform.loadedHtml, contains('class="m"'));
+    expect(_webViewPlatform.loadedHtml, contains('class="n"'));
+    expect(_webViewPlatform.loadedHtml, contains('class="w"'));
+    expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
     await _pumpApp(tester);
-
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
     expect(find.text('Melos'), findsWidgets);
     expect(find.text('Your collection, all in one place.'), findsNothing);
 
-    await tester.pump(const Duration(milliseconds: 2100));
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 2500));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
   });
 
   testWidgets('light mode can be toggled from appearance settings', (

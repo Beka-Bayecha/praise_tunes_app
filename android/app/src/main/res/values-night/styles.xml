@@ -4,6 +4,7 @@
     <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowSplashScreenBackground">@color/praise_splash_background</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/praise_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/melos_startup_transparent</item>
         <!-- Show a splash screen on the activity. Automatically removed when
              the Flutter engine draws its first frame -->
         <item name="android:windowBackground">@drawable/launch_background</item>

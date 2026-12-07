@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 class StartupSplash extends StatefulWidget {
   const StartupSplash({super.key});
@@ -10,14 +11,11 @@ class StartupSplash extends StatefulWidget {
   State<StartupSplash> createState() => _StartupSplashState();
 }
 
-class _StartupSplashState extends State<StartupSplash>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _introController;
-  late final Animation<double> _logoOpacity;
-  late final Animation<double> _logoScale;
-  late final Animation<double> _brandOpacity;
-  late final Animation<Offset> _brandOffset;
-  late final Animation<double> _taglineOpacity;
+class _StartupSplashState extends State<StartupSplash> {
+  static const _backgroundColor = Color(0xFF14142B);
+  static const _svgAsset = 'assets/images/melos-splash-animated.svg';
+
+  late final WebViewController? _controller;
   Timer? _dismissTimer;
   bool _isFading = false;
   bool _isVisible = true;
@@ -25,207 +23,117 @@ class _StartupSplashState extends State<StartupSplash>
   @override
   void initState() {
     super.initState();
-    _introController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    );
-    _logoOpacity = CurvedAnimation(
-      parent: _introController,
-      curve: const Interval(0, 0.32, curve: Curves.easeOut),
-    );
-    _logoScale = Tween<double>(begin: 0.82, end: 1).animate(
-      CurvedAnimation(
-        parent: _introController,
-        curve: const Interval(0, 0.72, curve: Curves.easeOutBack),
-      ),
-    );
-    _brandOpacity = CurvedAnimation(
-      parent: _introController,
-      curve: const Interval(0.18, 0.52, curve: Curves.easeOut),
-    );
-    _brandOffset = Tween<Offset>(begin: const Offset(0, 0.28), end: Offset.zero)
-        .animate(
-          CurvedAnimation(
-            parent: _introController,
-            curve: const Interval(0.16, 0.72, curve: Curves.easeOutCubic),
-          ),
-        );
-    _taglineOpacity = CurvedAnimation(
-      parent: _introController,
-      curve: const Interval(0.4, 0.78, curve: Curves.easeOut),
-    );
-    _introController.forward();
-    _dismissTimer = Timer(const Duration(milliseconds: 2100), () {
-      if (mounted) setState(() => _isFading = true);
-    });
+    if (WebViewPlatform.instance == null) {
+      _controller = null;
+      return;
+    }
+
+    final controller = WebViewController();
+    _controller = controller;
+    unawaited(_configureWebView(controller));
   }
 
   @override
   void dispose() {
     _dismissTimer?.cancel();
-    _introController.dispose();
     super.dispose();
+  }
+
+  Future<void> _configureWebView(WebViewController controller) async {
+    try {
+      await controller.setJavaScriptMode(JavaScriptMode.disabled);
+      await controller.setBackgroundColor(_backgroundColor);
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) => _scheduleDismiss(),
+          onWebResourceError: (error) => _reportLoadError(
+            StateError('Unable to load animated splash: ${error.description}'),
+            StackTrace.current,
+          ),
+        ),
+      );
+      final svg = await rootBundle.loadString(_svgAsset);
+      await controller.loadHtmlString(_htmlForSvg(svg));
+    } catch (error, stackTrace) {
+      _reportLoadError(error, stackTrace);
+    }
+  }
+
+  String _htmlForSvg(String svg) =>
+      '''
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #14142B;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+$svg
+</body>
+</html>
+''';
+
+  void _reportLoadError(Object error, StackTrace stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'Melos startup splash',
+      ),
+    );
+    _scheduleDismiss();
+  }
+
+  void _scheduleDismiss() {
+    if (!mounted || _dismissTimer != null) return;
+    _dismissTimer = Timer(const Duration(milliseconds: 2400), _beginFadeOut);
+  }
+
+  void _beginFadeOut() {
+    if (mounted) setState(() => _isFading = true);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).disableAnimations || !_isVisible) {
+    final controller = _controller;
+    if (!_isVisible || controller == null) {
       return const SizedBox.shrink();
     }
 
-    final logoSize = math.min(224.0, MediaQuery.sizeOf(context).width * 0.56);
-
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     return AnimatedOpacity(
       opacity: _isFading ? 0 : 1,
-      duration: const Duration(milliseconds: 450),
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
       onEnd: () {
         if (_isFading && mounted) setState(() => _isVisible = false);
       },
       child: IgnorePointer(
         child: SizedBox.expand(
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color(0xFF14142B),
-                  Color(0xFF1E1D35),
-                  Color(0xFF14142B),
-                ],
-              ),
-            ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned(
-                  top: -90,
-                  right: -80,
-                  child: _ambientGlow(
-                    size: 300,
-                    color: const Color(0x44FF6B4A),
-                  ),
-                ),
-                Positioned(
-                  bottom: -120,
-                  left: -95,
-                  child: _ambientGlow(
-                    size: 340,
-                    color: const Color(0x33F6F1E7),
-                  ),
-                ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FadeTransition(
-                      opacity: _logoOpacity,
-                      child: ScaleTransition(
-                        scale: _logoScale,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(38),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66FF6B4A),
-                                blurRadius: 38,
-                                spreadRadius: 2,
-                              ),
-                            ],
-                          ),
-                          child: Image.asset(
-                            'assets/images/melos_logo_dark.png',
-                            key: const ValueKey('startup-splash-logo'),
-                            width: logoSize,
-                            height: logoSize,
-                            fit: BoxFit.contain,
-                            filterQuality: FilterQuality.medium,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 30),
-                    FadeTransition(
-                      opacity: _brandOpacity,
-                      child: SlideTransition(
-                        position: _brandOffset,
-                        child: ShaderMask(
-                          shaderCallback: (bounds) => const LinearGradient(
-                            colors: [Color(0xFFF6F1E7), Color(0xFFFF6B4A)],
-                          ).createShader(bounds),
-                          child: const Text(
-                            'Melos',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 34,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -1.2,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    FadeTransition(
-                      opacity: _taglineOpacity,
-                      child: const Text(
-                        'WORSHIP  •  PRAISE  •  MUSIC',
-                        style: TextStyle(
-                          color: Color(0xFFF6F1E7),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 2.4,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 26),
-                    AnimatedBuilder(
-                      animation: _introController,
-                      builder: (context, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: List.generate(5, (index) {
-                          final progress =
-                              _introController.value * math.pi * 2 +
-                              index * 0.85;
-                          final height = 7 + (math.sin(progress) + 1) * 7;
-                          return Container(
-                            width: 3,
-                            height: height,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: index == 2
-                                  ? const Color(0xFFF6F1E7)
-                                  : const Color(0xFFFF6B4A),
-                              borderRadius: BorderRadius.circular(4),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x66FF6B4A),
-                                  blurRadius: 8,
-                                ),
-                              ],
-                            ),
-                          );
-                        }),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+          child: ColoredBox(
+            color: _backgroundColor,
+            child: WebViewWidget(
+              key: const ValueKey('startup-svg-webview'),
+              controller: controller,
             ),
           ),
         ),
       ),
     );
   }
-
-  Widget _ambientGlow({required double size, required Color color}) =>
-      Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(colors: [color, color.withValues(alpha: 0)]),
-        ),
-      );
 }
