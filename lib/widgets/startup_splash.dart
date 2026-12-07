@@ -95,6 +95,12 @@ class StartupSplash extends StatefulWidget {
   }
 
   /// Builds the HTML page that hosts the animated SVG.
+  ///
+  /// All animated elements start with [animation-play-state:paused] so the
+  /// clock does not tick while the WebView warms up behind the cover.
+  /// Flutter calls [runSplashAnimation] via JS once the cover is removed,
+  /// which resets every animation to t=0 and unpauses them — guaranteeing the
+  /// user always sees the full sequence from the beginning.
   static String _buildHtml(String svg) => '''<!doctype html>
 <html>
 <head>
@@ -124,11 +130,14 @@ class StartupSplash extends StatefulWidget {
       display: block;
       width: 100%;
       height: 100%;
-      animation-play-state: running;
-      will-change: transform, opacity;
+    }
+    /* Pause all animated elements on load — Flutter unpauses them via JS
+       the moment the cover lifts, so the user always sees the full sequence. */
+    .m, .n, .w {
+      animation-play-state: paused;
     }
     @media (prefers-reduced-motion: reduce) {
-      svg * { animation: none !important; }
+      .m, .n, .w { animation: none !important; }
     }
   </style>
 </head>
@@ -136,6 +145,21 @@ class StartupSplash extends StatefulWidget {
 <div class="svg-container">
 $svg
 </div>
+<script>
+// Called by Flutter (via runJavaScript) once the cover is lifted.
+function runSplashAnimation() {
+  var els = document.querySelectorAll('.m, .n, .w');
+  els.forEach(function(el) {
+    // Reset by cloning the node — this restarts the animation from t=0.
+    var clone = el.cloneNode(true);
+    el.parentNode.replaceChild(clone, el);
+  });
+  // A second pass to un-pause in case cloneNode preserves computed style.
+  document.querySelectorAll('.m, .n, .w').forEach(function(el) {
+    el.style.animationPlayState = 'running';
+  });
+}
+</script>
 </body>
 </html>
 ''';
@@ -171,9 +195,14 @@ class _StartupSplashState extends State<StartupSplash> {
       _controller = prebuilt;
 
       if (StartupSplash._prebuiltPageReady) {
-        // Page finished loading before the widget even mounted — skip cover.
+        // Page finished loading before the widget even mounted — skip cover
+        // and kick off the animation immediately on the first frame.
         _isPageReady = true;
-        _scheduleDismiss();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _controller?.runJavaScript('runSplashAnimation()').ignore();
+          _scheduleDismiss();
+        });
       } else {
         // Page is still loading; wait for the pre-built completer.
         _fallbackTimer = Timer(_fallbackTimeout, _handleFallbackTimeout);
@@ -266,6 +295,10 @@ class _StartupSplashState extends State<StartupSplash> {
   void _handlePageFinished() {
     if (!mounted) return;
     _fallbackTimer?.cancel();
+    // Fire the JS that resets and unpauses all CSS animations from t=0.
+    // This runs before the cover is removed so the animation clock starts
+    // exactly when the user first sees the SVG.
+    _controller?.runJavaScript('runSplashAnimation()').ignore();
     if (!_isPageReady) {
       setState(() => _isPageReady = true);
     }
