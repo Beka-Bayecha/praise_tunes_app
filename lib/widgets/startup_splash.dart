@@ -5,17 +5,39 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class StartupSplash extends StatefulWidget {
-  const StartupSplash({this.canDismiss = true, this.onDismissed, super.key});
+  const StartupSplash({
+    this.canDismiss = true,
+    this.onDismissed,
+    this.prebuiltController,
+    super.key,
+  });
 
   final bool canDismiss;
   final VoidCallback? onDismissed;
+
+  /// An already-configured [WebViewController] built before [runApp] so the
+  /// SVG starts loading before the first Flutter frame.  When provided the
+  /// widget skips its own controller setup and listens for the page-finished
+  /// event that the pre-builder already registered.
+  final WebViewController? prebuiltController;
 
   static const _svgAsset = 'assets/images/melos-splash-animated.svg';
   static String? _cachedSvg;
   static Future<String>? _svgLoadFuture;
 
-  /// Preloads the animated splash SVG asset so the WebView loads it without
-  /// waiting on asset I/O after the first frame.
+  // ── Pre-build state shared between [prepare] and the widget ────────────────
+
+  /// Set to true by [prepare] when [onPageFinished] fires on the pre-built
+  /// controller, so the widget can skip the cover immediately on first build.
+  static bool _prebuiltPageReady = false;
+
+  /// Completer resolved by [prepare] when the page finishes loading; the
+  /// widget awaits it only if the page hasn't loaded yet when it mounts.
+  static Completer<void>? _prebuiltReadyCompleter;
+
+  // ── Public API ─────────────────────────────────────────────────────────────
+
+  /// Loads the SVG asset into memory.  Call once in [main] before [runApp].
   static Future<String> preloadSvg() {
     final cached = _cachedSvg;
     if (cached != null) return Future.value(cached);
@@ -30,6 +52,93 @@ class StartupSplash extends StatefulWidget {
       },
     );
   }
+
+  /// Creates and configures a [WebViewController], loads the SVG HTML, and
+  /// returns it so it can be passed into this widget via [prebuiltController].
+  ///
+  /// Call after [preloadSvg] in [main] but before [runApp].  The WebView
+  /// begins rendering while Flutter's engine is still starting up, so by the
+  /// time the first frame is painted the page is already (or almost) ready.
+  static Future<WebViewController?> prepare() async {
+    if (WebViewPlatform.instance == null) return null;
+
+    _prebuiltReadyCompleter = Completer<void>();
+
+    final controller = WebViewController();
+    await Future.wait<void>([
+      // JS must be enabled so CSS @keyframe animations run inside the SVG.
+      controller.setJavaScriptMode(JavaScriptMode.unrestricted),
+      controller.setBackgroundColor(const Color(0xFF14142B)),
+      controller.setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) {
+            _prebuiltPageReady = true;
+            if (!(_prebuiltReadyCompleter?.isCompleted ?? true)) {
+              _prebuiltReadyCompleter!.complete();
+            }
+          },
+          onWebResourceError: (_) {
+            // Let the widget's fallback timer handle this.
+            if (!(_prebuiltReadyCompleter?.isCompleted ?? true)) {
+              _prebuiltReadyCompleter!.completeError(
+                StateError('WebView resource error during pre-build'),
+              );
+            }
+          },
+        ),
+      ),
+    ]);
+
+    final svg = await preloadSvg();
+    await controller.loadHtmlString(_buildHtml(svg));
+    return controller;
+  }
+
+  /// Builds the HTML page that hosts the animated SVG.
+  static String _buildHtml(String svg) => '''<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      background: #14142B;
+    }
+    .svg-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      animation-play-state: running;
+      will-change: transform, opacity;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      svg * { animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+<div class="svg-container">
+$svg
+</div>
+</body>
+</html>
+''';
 
   @override
   State<StartupSplash> createState() => _StartupSplashState();
@@ -54,6 +163,45 @@ class _StartupSplashState extends State<StartupSplash> {
   @override
   void initState() {
     super.initState();
+
+    final prebuilt = widget.prebuiltController;
+
+    if (prebuilt != null) {
+      // ── Fast path: controller already prepared before runApp ──────────────
+      _controller = prebuilt;
+
+      if (StartupSplash._prebuiltPageReady) {
+        // Page finished loading before the widget even mounted — skip cover.
+        _isPageReady = true;
+        _scheduleDismiss();
+      } else {
+        // Page is still loading; wait for the pre-built completer.
+        _fallbackTimer = Timer(_fallbackTimeout, _handleFallbackTimeout);
+        final completer = StartupSplash._prebuiltReadyCompleter;
+        if (completer != null) {
+          completer.future.then(
+            (_) => _handlePageFinished(),
+            onError: (Object _, StackTrace __) => _handleFallbackTimeout(),
+          );
+        }
+        // Also attach a navigation delegate so onPageFinished fires into this
+        // widget if the completer path is missed for any reason.
+        prebuilt.setNavigationDelegate(
+          NavigationDelegate(
+            onPageFinished: (_) => _handlePageFinished(),
+            onWebResourceError: (error) => _reportLoadError(
+              StateError(
+                'Unable to load animated splash: ${error.description}',
+              ),
+              StackTrace.current,
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    // ── Slow path: no pre-built controller (e.g., WebView not available) ───
     if (WebViewPlatform.instance == null) {
       _controller = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -85,11 +233,11 @@ class _StartupSplashState extends State<StartupSplash> {
     }
   }
 
+  // ── Slow-path WebView setup ────────────────────────────────────────────────
+
   Future<void> _configureWebView(WebViewController controller) async {
     try {
       final svgFuture = StartupSplash.preloadSvg();
-      // JavaScript must be enabled so CSS @keyframe animations inside the
-      // SVG run on both Android WebView and WKWebView (iOS).
       await Future.wait<void>([
         controller.setJavaScriptMode(JavaScriptMode.unrestricted),
         controller.setBackgroundColor(_backgroundColor),
@@ -97,7 +245,9 @@ class _StartupSplashState extends State<StartupSplash> {
           NavigationDelegate(
             onPageFinished: (_) => _handlePageFinished(),
             onWebResourceError: (error) => _reportLoadError(
-              StateError('Unable to load animated splash: ${error.description}'),
+              StateError(
+                'Unable to load animated splash: ${error.description}',
+              ),
               StackTrace.current,
             ),
           ),
@@ -105,59 +255,13 @@ class _StartupSplashState extends State<StartupSplash> {
       ]);
       final svg = await svgFuture;
       if (!mounted) return;
-      await controller.loadHtmlString(_htmlForSvg(svg));
+      await controller.loadHtmlString(StartupSplash._buildHtml(svg));
     } catch (error, stackTrace) {
       _reportLoadError(error, stackTrace);
     }
   }
 
-  String _htmlForSvg(String svg) =>
-      '''<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <style>
-    * { box-sizing: border-box; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      overscroll-behavior: none;
-      -webkit-user-select: none;
-      user-select: none;
-      background: #14142B;
-    }
-    .svg-container {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      height: 100%;
-    }
-    svg {
-      display: block;
-      width: 100%;
-      height: 100%;
-      /* Ensure CSS keyframe animations are running (not paused by browser) */
-      animation-play-state: running;
-      will-change: transform, opacity;
-    }
-    /* Respect system reduced-motion preference */
-    @media (prefers-reduced-motion: reduce) {
-      svg * { animation: none !important; }
-    }
-  </style>
-</head>
-<body>
-<div class="svg-container">
-$svg
-</div>
-</body>
-</html>
-''';
+  // ── Event handlers ─────────────────────────────────────────────────────────
 
   void _handlePageFinished() {
     if (!mounted) return;
@@ -165,7 +269,6 @@ $svg
     if (!_isPageReady) {
       setState(() => _isPageReady = true);
     }
-    // Start the exact 4-second visibility timer once the SVG page is visible.
     _scheduleDismiss();
   }
 
@@ -224,6 +327,8 @@ $svg
     );
   }
 
+  // ── Build ──────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
@@ -247,6 +352,8 @@ $svg
                   key: const ValueKey('startup-svg-webview'),
                   controller: controller,
                 ),
+                // Cover shown while WebView warms up — prevents white flash.
+                // Hidden as soon as onPageFinished fires.
                 if (!_isPageReady)
                   const ColoredBox(
                     key: ValueKey('startup-splash-cover'),
