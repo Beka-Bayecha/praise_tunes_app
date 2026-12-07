@@ -208,7 +208,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               Positioned.fill(
                 child: ClipRect(
                   child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
                     child: Transform.scale(
                       scale: 1.08,
                       child: _backgroundArtwork(
@@ -486,42 +486,60 @@ class _PlayerScreenState extends State<PlayerScreen>
     ),
   );
 
-  Widget _trackDetails(Song song) => Row(
-    children: [
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text.raw(
-              song.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 5),
-            Text.raw(
-              song.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 18),
-            ),
-          ],
+  Widget _trackDetails(Song song) => Container(
+    padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.42),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.raw(
+                song.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  height: 1.12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text.raw(
+                song.artist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.82),
+                  fontSize: 16,
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-      IconButton(
-        tooltip: context.tr(_isFavorite ? 'Remove favorite' : 'Add favorite'),
-        onPressed: () {
-          widget.onFavorite(song);
-          setState(() => _isFavorite = !_isFavorite);
-        },
-        style: _roundIconStyle(selected: _isFavorite),
-        icon: Icon(
-          _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          color: _isFavorite ? AppTheme.primary : Colors.white,
-          size: 31,
+        IconButton(
+          tooltip: context.tr(_isFavorite ? 'Remove favorite' : 'Add favorite'),
+          onPressed: () {
+            widget.onFavorite(song);
+            setState(() => _isFavorite = !_isFavorite);
+          },
+          style: _roundIconStyle(selected: _isFavorite),
+          icon: Icon(
+            _isFavorite
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+            color: _isFavorite ? AppTheme.primary : Colors.white,
+            size: 31,
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 
   Widget _progressControls() => StreamBuilder<Duration?>(

@@ -1,6 +1,6 @@
-# PraiseTunes
+# Melos
 
-PraiseTunes is a Flutter gospel music player for local audio and curated
+Melos is a Flutter gospel music player for local audio and curated
 Ethiopian and international worship music.
 
 ## Features

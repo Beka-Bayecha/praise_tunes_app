@@ -24,33 +24,42 @@ class AppearancePreset {
 }
 
 class AppTheme {
-  static Color background = const Color(0xFF07111F);
-  static Color surface = const Color(0xFF111E2E);
-  static Color primary = const Color(0xFF48B8FF);
-  static Color gold = const Color(0xFF9AD9FF);
+  static const midnight = Color(0xFF14142B);
+  static const cream = Color(0xFFF6F1E7);
+  static const coral = Color(0xFFFF6B4A);
+  static Color background = midnight;
+  static Color surface = const Color(0xFF202039);
+  static Color primary = coral;
+  static Color gold = cream;
   static bool isLightMode = false;
   static bool animationsEnabled = true;
-  static Color get textPrimary =>
-      isLightMode ? const Color(0xFF152238) : Colors.white;
+  static Color get textPrimary => isLightMode ? midnight : cream;
   static Color get textSecondary =>
-      isLightMode ? const Color(0xFF53627A) : Colors.white70;
+      isLightMode ? const Color(0xFF625D58) : cream.withValues(alpha: 0.7);
   static Color get textMuted =>
-      isLightMode ? const Color(0xFF68768B) : Colors.white54;
+      isLightMode ? const Color(0xFF79736D) : cream.withValues(alpha: 0.54);
   static List<Color> backgroundGradient = const [
-    Color(0xFF07111F),
-    Color(0xFF0A1729),
-    Color(0xFF101A2D),
+    midnight,
+    Color(0xFF1E1D35),
+    Color(0xFF292238),
   ];
 
   static ThemeData get darkTheme => ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     scaffoldBackgroundColor: Colors.transparent,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: primary,
-      brightness: Brightness.dark,
-      surface: surface,
-    ).copyWith(primary: primary, secondary: gold, surface: surface),
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: primary,
+          brightness: Brightness.dark,
+          surface: surface,
+        ).copyWith(
+          primary: primary,
+          onPrimary: midnight,
+          secondary: gold,
+          surface: surface,
+          onSurface: textPrimary,
+        ),
     textTheme: ThemeData.dark().textTheme,
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
@@ -93,11 +102,18 @@ class AppTheme {
     useMaterial3: true,
     brightness: Brightness.light,
     scaffoldBackgroundColor: Colors.transparent,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: primary,
-      brightness: Brightness.light,
-      surface: surface,
-    ).copyWith(primary: primary, secondary: gold, surface: surface),
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: primary,
+          brightness: Brightness.light,
+          surface: surface,
+        ).copyWith(
+          primary: primary,
+          onPrimary: midnight,
+          secondary: gold,
+          surface: surface,
+          onSurface: textPrimary,
+        ),
     appBarTheme: const AppBarTheme(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -146,12 +162,12 @@ class AppAppearance extends ChangeNotifier {
   static const presets = [
     AppearancePreset(
       id: 'praisetunes',
-      name: 'PraiseTunes',
-      background: Color(0xFF050A28),
-      surface: Color(0xFF101A46),
-      accent: Color(0xFF00BFFF),
-      highlight: Color(0xFFFFC942),
-      gradient: [Color(0xFF050A28), Color(0xFF0A1B58), Color(0xFF123A82)],
+      name: 'Melos',
+      background: AppTheme.midnight,
+      surface: Color(0xFF202039),
+      accent: AppTheme.coral,
+      highlight: AppTheme.cream,
+      gradient: [AppTheme.midnight, Color(0xFF1E1D35), Color(0xFF292238)],
     ),
     AppearancePreset(
       id: 'ocean',
@@ -316,24 +332,26 @@ class AppAppearance extends ChangeNotifier {
     final albumColor = _followAlbumColors ? _albumColor : null;
     AppTheme.isLightMode = _isLightMode;
     AppTheme.background = _isLightMode
-        ? const Color(0xFFF2F6FC)
+        ? AppTheme.cream
         : albumColor == null
         ? _preset.background
         : Color.lerp(_preset.background, albumColor, 0.1)!;
     AppTheme.surface = _isLightMode
-        ? const Color(0xFFFFFFFF)
+        ? const Color(0xFFFFFCF6)
         : albumColor == null
         ? _preset.surface
         : Color.lerp(_preset.surface, albumColor, 0.09)!;
     AppTheme.primary = accent;
     AppTheme.gold = _isLightMode
-        ? const Color(0xFF8A6100)
-        : _preset.highlight ?? Color.lerp(accent, Colors.white, 0.4) ?? accent;
+        ? const Color(0xFFB63F26)
+        : _preset.highlight ??
+              Color.lerp(accent, AppTheme.cream, 0.4) ??
+              accent;
     AppTheme.backgroundGradient = _isLightMode
         ? [
-            const Color(0xFFF8FAFE),
-            Color.lerp(const Color(0xFFE9F1FC), accent, 0.035)!,
-            const Color(0xFFF2F6FC),
+            AppTheme.cream,
+            Color.lerp(const Color(0xFFFFFCF6), accent, 0.035)!,
+            AppTheme.cream,
           ]
         : albumColor == null
         ? _preset.gradient

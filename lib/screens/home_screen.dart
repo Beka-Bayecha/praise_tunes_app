@@ -1079,7 +1079,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'PraiseTunes',
+                    'Melos',
                     style: TextStyle(
                       color: AppTheme.gold,
                       fontSize: 11,
@@ -2527,7 +2527,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Text(
-                                'PraiseTunes',
+                                'Melos',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

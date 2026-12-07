@@ -23,10 +23,10 @@ Future<void> main() async {
     },
     config: const audio.AudioServiceConfig(
       androidNotificationChannelId: 'com.praisetunes.app.playback',
-      androidNotificationChannelName: 'PraiseTunes playback',
+      androidNotificationChannelName: 'Melos playback',
       androidNotificationOngoing: true,
       androidNotificationIcon: 'drawable/ic_notification_music',
-      notificationColor: Color(0xFF050A28),
+      notificationColor: Color(0xFF14142B),
       artDownscaleWidth: 512,
       artDownscaleHeight: 512,
     ),

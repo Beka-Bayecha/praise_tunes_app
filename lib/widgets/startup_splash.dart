@@ -90,9 +90,9 @@ class _StartupSplashState extends State<StartupSplash>
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF030718),
-                  Color(0xFF07194C),
-                  Color(0xFF020510),
+                  Color(0xFF14142B),
+                  Color(0xFF1E1D35),
+                  Color(0xFF14142B),
                 ],
               ),
             ),
@@ -104,7 +104,7 @@ class _StartupSplashState extends State<StartupSplash>
                   right: -80,
                   child: _ambientGlow(
                     size: 300,
-                    color: const Color(0x5500C9FF),
+                    color: const Color(0x44FF6B4A),
                   ),
                 ),
                 Positioned(
@@ -112,7 +112,7 @@ class _StartupSplashState extends State<StartupSplash>
                   left: -95,
                   child: _ambientGlow(
                     size: 340,
-                    color: const Color(0x444230FF),
+                    color: const Color(0x33F6F1E7),
                   ),
                 ),
                 Column(
@@ -127,7 +127,7 @@ class _StartupSplashState extends State<StartupSplash>
                             borderRadius: BorderRadius.circular(38),
                             boxShadow: const [
                               BoxShadow(
-                                color: Color(0x6600BFFF),
+                                color: Color(0x66FF6B4A),
                                 blurRadius: 38,
                                 spreadRadius: 2,
                               ),
@@ -151,14 +151,10 @@ class _StartupSplashState extends State<StartupSplash>
                         position: _brandOffset,
                         child: ShaderMask(
                           shaderCallback: (bounds) => const LinearGradient(
-                            colors: [
-                              Color(0xFFFFFFFF),
-                              Color(0xFFA8F5FF),
-                              Color(0xFFFFD780),
-                            ],
+                            colors: [Color(0xFFF6F1E7), Color(0xFFFF6B4A)],
                           ).createShader(bounds),
                           child: const Text(
-                            'PraiseTunes',
+                            'Melos',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 34,
@@ -175,7 +171,7 @@ class _StartupSplashState extends State<StartupSplash>
                       child: const Text(
                         'WORSHIP  •  PRAISE  •  MUSIC',
                         style: TextStyle(
-                          color: Color(0xFFC4D9FF),
+                          color: Color(0xFFF6F1E7),
                           fontSize: 10,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 2.4,
@@ -199,12 +195,12 @@ class _StartupSplashState extends State<StartupSplash>
                             margin: const EdgeInsets.symmetric(horizontal: 2),
                             decoration: BoxDecoration(
                               color: index == 2
-                                  ? const Color(0xFFFFD166)
-                                  : const Color(0xFF4DE7FF),
+                                  ? const Color(0xFFF6F1E7)
+                                  : const Color(0xFFFF6B4A),
                               borderRadius: BorderRadius.circular(4),
                               boxShadow: const [
                                 BoxShadow(
-                                  color: Color(0x8800CFFF),
+                                  color: Color(0x66FF6B4A),
                                   blurRadius: 8,
                                 ),
                               ],

@@ -69,14 +69,14 @@ class ReminderService {
 
     await _notifications.zonedSchedule(
       id: _notificationId,
-      title: 'PraiseTunes',
+      title: 'Melos',
       body: 'Take a moment to enjoy music that inspires you.',
       scheduledDate: scheduled,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
           'Daily inspiration',
-          channelDescription: 'Your daily PraiseTunes listening reminder',
+          channelDescription: 'Your daily Melos listening reminder',
           importance: Importance.defaultImportance,
           priority: Priority.defaultPriority,
         ),

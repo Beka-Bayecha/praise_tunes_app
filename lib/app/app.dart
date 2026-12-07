@@ -39,7 +39,7 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
     animation: _appearance,
     builder: (context, _) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'PraiseTunes',
+      title: 'Melos',
       locale: _appearance.locale,
       supportedLocales: const [
         Locale('en'),
@@ -79,7 +79,7 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
               gradient: LinearGradient(
                 colors: AppTheme.isLightMode
                     ? const [Color(0x08FFFFFF), Color(0x18FFFFFF)]
-                    : const [Color(0x99050910), Color(0xAA050910)],
+                    : const [Color(0x9914142B), Color(0xAA14142B)],
               ),
             ),
           ),
@@ -92,9 +92,8 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
             ),
           ),
           MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(disableAnimations: !_appearance.animationsEnabled),
+            data: MediaQuery.of(context)
+                .copyWith(disableAnimations: !_appearance.animationsEnabled),
             child: const StartupSplash(key: ValueKey('startup-splash')),
           ),
         ],

@@ -53,7 +53,7 @@ void main() {
     await restoredAppearance.load();
     expect(restoredAppearance.isLightMode, isTrue);
     expect(restoredAppearance.themeMode, ThemeMode.light);
-    expect(AppTheme.background, const Color(0xFFF2F6FC));
+    expect(AppTheme.background, const Color(0xFFF6F1E7));
 
     appearance.dispose();
     restoredAppearance.dispose();
@@ -111,7 +111,7 @@ void main() {
     service.dispose();
   });
 
-  testWidgets('PraiseTunes app loads', (WidgetTester tester) async {
+  testWidgets('Melos app loads', (WidgetTester tester) async {
     await tester.pumpWidget(const PraiseTunesApp());
     await tester.pump();
     expect(find.byKey(const ValueKey('startup-splash-logo')), findsOneWidget);
@@ -119,7 +119,7 @@ void main() {
 
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
-    expect(find.text('PraiseTunes'), findsWidgets);
+    expect(find.text('Melos'), findsWidgets);
     expect(find.text('Your collection, all in one place.'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 2100));
@@ -472,7 +472,7 @@ void main() {
 
     expect(find.text('Settings'), findsOneWidget);
     await _openSettings(tester);
-    expect(find.text('Make PraiseTunes yours'), findsOneWidget);
+    expect(find.text('Make Melos yours'), findsOneWidget);
 
     await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pumpAndSettle();
@@ -493,7 +493,7 @@ void main() {
     await _pumpApp(tester);
 
     await _openSettings(tester);
-    expect(find.text('Make PraiseTunes yours'), findsOneWidget);
+    expect(find.text('Make Melos yours'), findsOneWidget);
     await tester.tap(find.text('Language').last);
     await _pumpUi(tester);
     await tester.tap(find.text('Afaan Oromo').last);
@@ -591,7 +591,7 @@ void main() {
     await tester.pumpWidget(const PraiseTunesApp());
     await _pumpApp(tester);
 
-    expect(find.text('PraiseTunes'), findsWidgets);
+    expect(find.text('Melos'), findsWidgets);
     expect(find.text('Grace User'), findsNothing);
     expect(find.text('LOCAL PROFILE'), findsNothing);
     expect(find.byTooltip('Profile & account'), findsNothing);
@@ -680,8 +680,9 @@ void main() {
     final appearance = AppAppearance();
     await appearance.load();
     await appearance.selectPreset('praisetunes');
-    expect(AppTheme.primary, const Color(0xFF00BFFF));
-    expect(AppTheme.gold, const Color(0xFFFFC942));
+    expect(AppTheme.background, const Color(0xFF14142B));
+    expect(AppTheme.primary, const Color(0xFFFF6B4A));
+    expect(AppTheme.gold, const Color(0xFFF6F1E7));
 
     await appearance.selectPreset('aurora');
     expect(AppTheme.primary, const Color(0xFF65E0C0));

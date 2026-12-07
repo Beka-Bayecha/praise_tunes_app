@@ -693,7 +693,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _showAbout() => showAboutDialog(
     context: context,
-    applicationName: 'PraiseTunes',
+    applicationName: 'Melos',
     applicationVersion: '1.0.0',
     applicationLegalese: context.tr('Music for every moment.'),
     children: const [
@@ -754,7 +754,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 16),
               const Text(
-                'Make PraiseTunes yours',
+                'Make Melos yours',
                 style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 5),
@@ -841,7 +841,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             _SettingsTile(
               icon: Icons.info_outline_rounded,
-              title: 'About PraiseTunes',
+              title: 'About Melos',
               subtitle: 'Version and app information',
               value: '1.0.0',
               onTap: _showAbout,
@@ -852,7 +852,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 24),
         Center(
           child: Text(
-            'PraiseTunes  •  Music for every moment',
+            'Melos  •  Music for every moment',
             style: TextStyle(color: AppTheme.textMuted, fontSize: 11),
           ),
         ),

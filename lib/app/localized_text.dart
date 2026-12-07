@@ -78,7 +78,7 @@ class AppTranslations {
       'PERSONALIZE': 'NAMATTI MADAQSI',
       'LISTENING': 'DHAGGEEFFANNAA',
       'MORE': 'DABALATA',
-      'Make PraiseTunes yours': 'PraiseTunes kan kee taasisi',
+      'Make Melos yours': 'Melos kan kee taasisi',
       'A listening space shaped around you.':
           'Iddoo dhaggeeffannaa siif qophaa’e.',
       'Appearance': 'Bifa',
@@ -100,7 +100,7 @@ class AppTranslations {
           'Jajjabina guyyaa guyyaa fi yaadachiisa',
       'Sleep Timer': 'Yeroo hirribaa',
       'Manage automatic sleep settings': 'Qindaa’inoota yeroo hirribaa bulchi',
-      'About PraiseTunes': 'Waa’ee PraiseTunes',
+      'About Melos': 'Waa’ee Melos',
       'Version and app information':
           'Lakkoofsa fooyya’iinsaa fi odeeffannoo appii',
       'Follow album artwork': 'Halluu suuraa albamii hordofi',
@@ -244,7 +244,7 @@ class AppTranslations {
       'Play': 'Taphachiisi',
       'Track': 'Sirba',
       'Lock-screen controls ready': 'To’annoon iskiriinii cufaa qophaa’eera',
-      'PraiseTunes Studio': 'Mana Sagalee PraiseTunes',
+      'Melos Studio': 'Mana Sagalee Melos',
       'SOUND EXPERIENCE': 'MUUXANNOO SAGALEE',
       'Shape your sound.': 'Sagalee kee qindeessi.',
       'Tune every frequency to your listening style.':
@@ -406,7 +406,7 @@ class AppTranslations {
       'PERSONALIZE': 'ለግል አብጅ',
       'LISTENING': 'ማዳመጥ',
       'MORE': 'ተጨማሪ',
-      'Make PraiseTunes yours': 'PraiseTunesን የእርስዎ ያድርጉ',
+      'Make Melos yours': 'Melosን የእርስዎ ያድርጉ',
       'A listening space shaped around you.': 'ለእርስዎ የተዘጋጀ የማዳመጫ ቦታ።',
       'Appearance': 'መልክ',
       'Theme, colors and animations': 'ገጽታ፣ ቀለሞች እና እንቅስቃሴዎች',
@@ -424,7 +424,7 @@ class AppTranslations {
       'Daily inspiration and reminders': 'ዕለታዊ ማበረታቻ እና ማስታወሻዎች',
       'Sleep Timer': 'የእንቅልፍ ሰዓት ቆጣሪ',
       'Manage automatic sleep settings': 'የራስ-ሰር እንቅልፍ ቅንብሮችን ያስተዳድሩ',
-      'About PraiseTunes': 'ስለ PraiseTunes',
+      'About Melos': 'ስለ Melos',
       'Version and app information': 'የስሪት እና የመተግበሪያ መረጃ',
       'Follow album artwork': 'የአልበም ምስልን ቀለም ተከተል',
       'Adapt app colors to the song you play.':
@@ -518,7 +518,7 @@ class AppTranslations {
       'Pause': 'አቁም',
       'Play': 'አጫውት',
       'Lock-screen controls ready': 'የመቆለፊያ ማያ መቆጣጠሪያዎች ዝግጁ ናቸው',
-      'PraiseTunes Studio': 'PraiseTunes ስቱዲዮ',
+      'Melos Studio': 'Melos ስቱዲዮ',
       'SOUND EXPERIENCE': 'የድምፅ ተሞክሮ',
       'Shape your sound.': 'ድምፅዎን ያስተካክሉ።',
       'Tune every frequency to your listening style.':
@@ -560,7 +560,7 @@ class AppTranslations {
       'Midnight blue': 'የእኩለ ሌሊት ሰማያዊ',
       'Aurora': 'የሰሜን ብርሃን',
       'Graphite': 'ግራፋይት',
-      'PraiseTunes  •  Music for every moment': 'PraiseTunes • ለእያንዳንዱ ጊዜ ሙዚቃ',
+      'Melos  •  Music for every moment': 'Melos • ለእያንዳንዱ ጊዜ ሙዚቃ',
       'Discover, organize and enjoy your favorite worship music in one place.':
           'የሚወዱትን የአምልኮ ሙዚቃ በአንድ ቦታ ያግኙ፣ ያደራጁ እና ይደሰቱ።',
       'Music for every moment.': 'ለእያንዳንዱ ጊዜ ሙዚቃ።',
