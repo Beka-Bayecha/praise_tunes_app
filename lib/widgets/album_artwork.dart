@@ -34,8 +34,13 @@ class AlbumArtwork extends StatelessWidget {
     final dominantColor = _dominantColor() ?? palette.first;
     final artworkUrl = song.artworkUrl;
     final artworkPath = song.artworkPath;
-    final hasThumbnail =
-        artworkUrl?.isNotEmpty == true || artworkPath?.isNotEmpty == true;
+    final trimmedArtworkPath = artworkPath?.trim();
+    final artworkFile = trimmedArtworkPath == null || trimmedArtworkPath.isEmpty
+        ? null
+        : trimmedArtworkPath.startsWith('file://')
+        ? File.fromUri(Uri.parse(trimmedArtworkPath))
+        : File(trimmedArtworkPath);
+    final hasThumbnail = artworkUrl?.isNotEmpty == true || artworkFile != null;
     final isCircular = circular || !hasThumbnail;
     final showDecorations = hasThumbnail && !isCircular;
     Widget fallbackArtwork() => Image.asset(
@@ -66,10 +71,10 @@ class AlbumArtwork extends StatelessWidget {
                   circularFallbackArtwork(),
             ),
           )
-        else if (artworkPath != null && artworkPath.isNotEmpty)
+        else if (artworkFile != null)
           Positioned.fill(
             child: Image.file(
-              File(artworkPath),
+              artworkFile,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) =>
                   circularFallbackArtwork(),

@@ -1883,6 +1883,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   itemBuilder: (context, index) {
                     final group = entries[index];
                     final label = group.key;
+                    final artworkSong = group.value.firstWhere(
+                      (song) =>
+                          song.artworkUrl?.trim().isNotEmpty == true ||
+                          song.artworkPath?.trim().isNotEmpty == true,
+                      orElse: () => group.value.first,
+                    );
                     return LayoutBuilder(
                       builder: (context, constraints) {
                         final artworkSize = constraints.maxWidth;
@@ -1896,7 +1902,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 AlbumArtwork(
-                                  song: group.value.first,
+                                  song: artworkSong,
                                   width: artworkSize,
                                   height: artworkSize,
                                   circular: circularArtwork,

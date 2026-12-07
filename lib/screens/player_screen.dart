@@ -177,6 +177,16 @@ class _PlayerScreenState extends State<PlayerScreen>
     _lastVolumePointerY = null;
   }
 
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity;
+    if (velocity == null || velocity.abs() < 250) return;
+    if (velocity < 0) {
+      unawaited(widget.service.skipToNext());
+    } else {
+      unawaited(widget.service.skipToPrevious());
+    }
+  }
+
   void _showVolumeError(Object error) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -208,7 +218,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               Positioned.fill(
                 child: ClipRect(
                   child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                     child: Transform.scale(
                       scale: 1.08,
                       child: _backgroundArtwork(
@@ -226,10 +236,10 @@ class _PlayerScreenState extends State<PlayerScreen>
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Colors.black.withValues(alpha: 0.48),
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.22),
-                      Colors.black.withValues(alpha: 0.94),
+                      AppTheme.midnight.withValues(alpha: 0.58),
+                      AppTheme.midnight.withValues(alpha: 0.08),
+                      AppTheme.midnight.withValues(alpha: 0.3),
+                      AppTheme.midnight.withValues(alpha: 0.9),
                     ],
                     stops: const [0, 0.28, 0.58, 1],
                   ),
@@ -272,61 +282,64 @@ class _PlayerScreenState extends State<PlayerScreen>
                   ),
                 ),
               ),
-              SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final volumeGestureHeight = (constraints.maxHeight - 324)
-                        .clamp(100.0, 480.0)
-                        .toDouble();
-                    final albumArtworkSize = math.min(
-                      MediaQuery.sizeOf(context).width * 0.72,
-                      volumeGestureHeight * 0.92,
-                    );
-                    return SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: math.max(0, constraints.maxHeight - 32),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _header(song),
-                            Listener(
-                              behavior: HitTestBehavior.translucent,
-                              onPointerDown: _onVolumePointerDown,
-                              onPointerMove: _onVolumePointerMove,
-                              onPointerUp: _onVolumePointerEnd,
-                              onPointerCancel: _onVolumePointerEnd,
-                              child: SizedBox(
-                                height: volumeGestureHeight,
-                                child: Center(
-                                  child: RotationTransition(
-                                    turns: _artworkRotationController,
-                                    child: AlbumArtwork(
-                                      song: song,
-                                      width: albumArtworkSize,
-                                      height: albumArtworkSize,
-                                      circular: true,
-                                    ),
-                                  ),
+              Listener(
+                onPointerDown: _onVolumePointerDown,
+                onPointerMove: _onVolumePointerMove,
+                onPointerUp: _onVolumePointerEnd,
+                onPointerCancel: _onVolumePointerEnd,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: _onHorizontalDragEnd,
+                  child: SafeArea(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact = constraints.maxHeight < 560;
+                        return Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            24,
+                            compact ? 2 : 8,
+                            24,
+                            compact ? 8 : 20,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _header(song),
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, artworkConstraints) {
+                                    final artworkSize = math.min(
+                                      MediaQuery.sizeOf(context).width * 0.72,
+                                      math.min(
+                                        artworkConstraints.maxWidth,
+                                        artworkConstraints.maxHeight,
+                                      ),
+                                    );
+                                    return Center(
+                                      child: RotationTransition(
+                                        turns: _artworkRotationController,
+                                        child: AlbumArtwork(
+                                          song: song,
+                                          width: artworkSize,
+                                          height: artworkSize,
+                                          circular: true,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
-                            ),
-                            Column(
-                              children: [
-                                _trackDetails(song),
-                                const SizedBox(height: 17),
-                                _progressControls(),
-                                const SizedBox(height: 16),
-                                _playbackControls(),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                              _trackDetails(song),
+                              SizedBox(height: compact ? 8 : 14),
+                              _progressControls(),
+                              SizedBox(height: compact ? 8 : 14),
+                              _playbackControls(compact: compact),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -392,17 +405,11 @@ class _PlayerScreenState extends State<PlayerScreen>
     height: 56,
     child: Row(
       children: [
-        SizedBox(
-          width: 96,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: IconButton(
-              tooltip: context.tr('Close player'),
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
-              style: _roundIconStyle(),
-            ),
-          ),
+        IconButton(
+          tooltip: context.tr('Close player'),
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+          style: _roundIconStyle(),
         ),
         Expanded(
           child: Center(
@@ -410,8 +417,8 @@ class _PlayerScreenState extends State<PlayerScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: Colors.white.withValues(alpha: 0.1),
@@ -419,127 +426,132 @@ class _PlayerScreenState extends State<PlayerScreen>
                       color: Colors.white.withValues(alpha: 0.16),
                     ),
                   ),
-                  child: const Icon(Icons.music_note_rounded, size: 19),
+                  child: const Icon(Icons.music_note_rounded, size: 17),
                 ),
-                const SizedBox(width: 10),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Playing from',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                    Text(
-                      song.isSupabaseMusic ? 'Online' : 'My Music',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Playing from',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  ],
+                      Text(
+                        song.isSupabaseMusic ? 'Online' : 'My Music',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
         ),
-        SizedBox(
-          width: 96,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: context.tr('Up next'),
-                onPressed: widget.onQueue,
-                icon: const Icon(Icons.queue_music_rounded),
-                style: _roundIconStyle(),
+        IconButton(
+          tooltip: context.tr('Up next'),
+          onPressed: widget.onQueue,
+          icon: const Icon(Icons.queue_music_rounded),
+          style: _roundIconStyle(),
+        ),
+        PopupMenuButton<String>(
+          tooltip: context.tr('More options'),
+          onSelected: (value) {
+            if (value == 'sleep') widget.onSleepTimer();
+            if (value == 'equalizer') widget.onEqualizer();
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: 'sleep',
+              child: ListTile(
+                leading: const Icon(Icons.bedtime_outlined),
+                title: Text(context.tr('Sleep timer')),
+                dense: true,
               ),
-              PopupMenuButton<String>(
-                tooltip: context.tr('More options'),
-                onSelected: (value) {
-                  if (value == 'sleep') widget.onSleepTimer();
-                  if (value == 'equalizer') widget.onEqualizer();
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'sleep',
-                    child: ListTile(
-                      leading: const Icon(Icons.bedtime_outlined),
-                      title: Text(context.tr('Sleep timer')),
-                      dense: true,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'equalizer',
-                    child: ListTile(
-                      leading: const Icon(Icons.equalizer_rounded),
-                      title: Text(context.tr('Sound studio')),
-                      dense: true,
-                    ),
-                  ),
-                ],
+            ),
+            PopupMenuItem(
+              value: 'equalizer',
+              child: ListTile(
+                leading: const Icon(Icons.equalizer_rounded),
+                title: Text(context.tr('Sound studio')),
+                dense: true,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     ),
   );
 
-  Widget _trackDetails(Song song) => Container(
-    padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
-    decoration: BoxDecoration(
-      color: Colors.black.withValues(alpha: 0.42),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text.raw(
-                song.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  height: 1.12,
-                  fontWeight: FontWeight.w700,
-                ),
+  Widget _trackDetails(Song song) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.raw(
+              song.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 24,
+                height: 1.12,
+                fontWeight: FontWeight.w700,
+                shadows: [
+                  Shadow(
+                    color: Color(0x66000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
               ),
-              const SizedBox(height: 5),
-              Text.raw(
-                song.artist,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.82),
-                  fontSize: 16,
-                ),
+            ),
+            const SizedBox(height: 5),
+            Text.raw(
+              song.artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.88),
+                fontSize: 16,
+                shadows: const [
+                  Shadow(
+                    color: Color(0x66000000),
+                    blurRadius: 6,
+                    offset: Offset(0, 1),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: context.tr(_isFavorite ? 'Remove favorite' : 'Add favorite'),
-          onPressed: () {
-            widget.onFavorite(song);
-            setState(() => _isFavorite = !_isFavorite);
-          },
-          style: _roundIconStyle(selected: _isFavorite),
-          icon: Icon(
-            _isFavorite
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-            color: _isFavorite ? AppTheme.primary : Colors.white,
-            size: 31,
-          ),
+      ),
+      IconButton(
+        tooltip: context.tr(_isFavorite ? 'Remove favorite' : 'Add favorite'),
+        onPressed: () {
+          widget.onFavorite(song);
+          setState(() => _isFavorite = !_isFavorite);
+        },
+        style: _roundIconStyle(selected: _isFavorite),
+        icon: Icon(
+          _isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          color: _isFavorite ? AppTheme.primary : Colors.white,
+          size: 31,
         ),
-      ],
-    ),
+      ),
+    ],
   );
 
   Widget _progressControls() => StreamBuilder<Duration?>(
@@ -600,7 +612,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     },
   );
 
-  Widget _playbackControls() => Row(
+  Widget _playbackControls({required bool compact}) => Row(
     children: [
       Expanded(
         child: StreamBuilder<bool>(
@@ -641,7 +653,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             style: IconButton.styleFrom(
               foregroundColor: AppTheme.background,
               backgroundColor: Colors.white,
-              fixedSize: const Size(78, 78),
+              fixedSize: Size.square(compact ? 64 : 78),
               shape: const CircleBorder(),
               elevation: 12,
               shadowColor: Colors.white.withValues(alpha: 0.4),

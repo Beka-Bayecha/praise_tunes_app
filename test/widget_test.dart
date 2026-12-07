@@ -27,6 +27,21 @@ Future<void> _pumpApp(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
+class _SwipeRecordingMusicPlayerService extends MusicPlayerService {
+  int nextSkipRequests = 0;
+  int previousSkipRequests = 0;
+
+  @override
+  Future<void> skipToNext() async {
+    nextSkipRequests++;
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    previousSkipRequests++;
+  }
+}
+
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('Settings').last);
   await _pumpUi(tester);
@@ -215,9 +230,14 @@ void main() {
     );
   });
 
-  testWidgets('dragging album artwork adjusts volume', (
+  testWidgets('vertical player drags adjust volume without scrolling', (
     WidgetTester tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final service = MusicPlayerService();
     service.songQueue.add(
       Song(
@@ -241,13 +261,56 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.dragFrom(
-      tester.getCenter(find.byType(AlbumArtwork)),
-      const Offset(0, 60),
-    );
+    expect(tester.takeException(), isNull);
+    final titlePosition = tester.getCenter(find.text('Worship Song'));
+    await tester.dragFrom(titlePosition, const Offset(0, 60));
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('75%'), findsOneWidget);
+    expect(tester.getCenter(find.text('Worship Song')), titlePosition);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('horizontal player swipes skip tracks', (
+    WidgetTester tester,
+  ) async {
+    final service = _SwipeRecordingMusicPlayerService();
+    service.songQueue.add(
+      Song(
+        title: 'Worship Song',
+        artist: 'Singer',
+        category: 'Gospel',
+        icon: '♫',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlayerScreen(
+          service: service,
+          onFavorite: (_) {},
+          isFavoriteForSong: (_) => false,
+          onEqualizer: () {},
+          onSleepTimer: () {},
+          onQueue: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.fling(find.byType(AlbumArtwork), const Offset(-200, 0), 1000);
+    await tester.pump();
+    expect(service.nextSkipRequests, 1);
+    expect(service.previousSkipRequests, 0);
+
+    await tester.fling(find.byType(AlbumArtwork), const Offset(200, 0), 1000);
+    await tester.pump();
+    expect(service.nextSkipRequests, 1);
+    expect(service.previousSkipRequests, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());
     service.dispose();
@@ -430,6 +493,9 @@ void main() {
   testWidgets('Albums displays album metadata for local tracks', (
     WidgetTester tester,
   ) async {
+    final artworkPath = File('assets/images/praisetunes_app_icon.png')
+        .absolute
+        .path;
     SharedPreferences.setMockInitialValues({
       'saved_praise_tunes_songs': jsonEncode([
         {
@@ -439,6 +505,15 @@ void main() {
           'album': 'Test Album',
           'icon': '♫',
           'path': 'content://media/external/audio/media/1',
+        },
+        {
+          'title': 'Second Worship Song',
+          'artist': 'Singer',
+          'category': 'Test Album',
+          'album': 'Test Album',
+          'icon': '♫',
+          'path': 'content://media/external/audio/media/2',
+          'artworkPath': artworkPath,
         },
       ]),
     });
@@ -450,6 +525,14 @@ void main() {
 
     expect(find.byType(SliverGrid), findsOneWidget);
     expect(find.text('Test Album'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((widget) {
+        if (widget is! Image) return false;
+        final image = widget.image;
+        return image is FileImage && image.file.path == artworkPath;
+      }),
+      findsOneWidget,
+    );
     await tester.ensureVisible(find.text('Test Album'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Test Album'));
