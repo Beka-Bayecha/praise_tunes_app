@@ -370,7 +370,7 @@ void main() {
         if (widget is! Image) return false;
         final image = widget.image;
         return image is AssetImage &&
-            image.assetName == 'assets/images/praisetunes_app_icon.png';
+            image.assetName == 'assets/images/melos_app_icon.png';
       }),
       findsOneWidget,
     );
@@ -639,7 +639,7 @@ void main() {
   testWidgets('Albums displays album metadata for local tracks', (
     WidgetTester tester,
   ) async {
-    final artworkPath = File('assets/images/praisetunes_app_icon.png')
+    final artworkPath = File('assets/images/melos_app_icon.png')
         .absolute
         .path;
     SharedPreferences.setMockInitialValues({
@@ -860,7 +860,7 @@ void main() {
     final appearance = AppAppearance();
     addTearDown(appearance.dispose);
     await appearance.setWallpaperPath(
-      File('assets/images/praisetunes_app_icon.png').absolute.path,
+      File('assets/images/melos_app_icon.png').absolute.path,
     );
 
     await tester.pumpWidget(

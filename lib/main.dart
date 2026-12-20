@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app/app.dart';
 import 'config/supabase_config.dart';
 import 'services/audio_service.dart';
-import 'widgets/startup_splash.dart';
 
 Future<MusicPlayerService> _initializeServices() async {
   await Supabase.initialize(
@@ -42,11 +41,6 @@ Future<MusicPlayerService> _initializeServicesAfterFirstFrame() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Pre-warm the SVG into flutter_svg's cache so the first frame paints
-  // the logo instantly — no WebView, no blank screen.
-  await StartupSplash.preloadSvg();
-
   runApp(
     PraiseTunesApp(
       audioServiceFuture: _initializeServicesAfterFirstFrame(),
