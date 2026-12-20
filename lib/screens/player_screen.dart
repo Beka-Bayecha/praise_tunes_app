@@ -374,7 +374,7 @@ class _PlayerScreenState extends State<PlayerScreen>
               width: artworkSize,
               height: artworkSize,
               child: Image.asset(
-                'assets/images/praisetunes_app_icon.png',
+                'assets/images/melos_app_icon.png',
                 fit: BoxFit.cover,
               ),
             ),

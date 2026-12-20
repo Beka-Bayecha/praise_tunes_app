@@ -44,7 +44,7 @@ class AlbumArtwork extends StatelessWidget {
     final isCircular = circular || !hasThumbnail;
     final showDecorations = hasThumbnail && !isCircular;
     Widget fallbackArtwork() => Image.asset(
-      'assets/images/praisetunes_app_icon.png',
+      'assets/images/melos_app_icon.png',
       fit: BoxFit.cover,
     );
     Widget circularFallbackArtwork() => ClipOval(child: fallbackArtwork());

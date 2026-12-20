@@ -2521,7 +2521,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ],
                           ),
                           child: Image.asset(
-                            'assets/images/praisetunes_app_icon.png',
+                            'assets/images/melos_app_icon.png',
                             fit: BoxFit.cover,
                           ),
                         ),

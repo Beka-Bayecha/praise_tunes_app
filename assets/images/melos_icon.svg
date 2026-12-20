@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Background -->
+  <rect width="1024" height="1024" fill="#14142B"/>
+
+  <!-- Vinyl rings: open C-shape arcs, cream, bottom-right opening -->
+  <!-- Ring 1 outermost -->
+  <path d="M 512,88 A 424,424 0 1,1 843,733" fill="none" stroke="#EAE5D8" stroke-width="40" stroke-linecap="round" opacity="0.45"/>
+  <!-- Ring 2 -->
+  <path d="M 512,140 A 372,372 0 1,1 814,707" fill="none" stroke="#EAE5D8" stroke-width="36" stroke-linecap="round" opacity="0.60"/>
+  <!-- Ring 3 -->
+  <path d="M 512,192 A 320,320 0 1,1 784,681" fill="none" stroke="#EAE5D8" stroke-width="32" stroke-linecap="round" opacity="0.78"/>
+  <!-- Ring 4 innermost -->
+  <path d="M 512,244 A 268,268 0 1,1 755,655" fill="none" stroke="#EAE5D8" stroke-width="28" stroke-linecap="round" opacity="0.95"/>
+
+  <!-- Center dark disc -->
+  <circle cx="512" cy="512" r="188" fill="#14142B"/>
+
+  <!-- M letter as path (rounded M, no font dependency) -->
+  <!-- Left leg -->
+  <rect x="368" y="390" width="58" height="244" rx="29" fill="#EAE5D8"/>
+  <!-- Right leg -->
+  <rect x="598" y="390" width="58" height="244" rx="29" fill="#EAE5D8"/>
+  <!-- Left diagonal (top-left to center) -->
+  <polygon points="368,390 426,390 512,490 512,560 462,490 368,390" fill="#EAE5D8"/>
+  <!-- Right diagonal (top-right to center) -->
+  <polygon points="656,390 598,390 512,490 512,560 562,490 656,390" fill="#EAE5D8"/>
+  <!-- Round the top corners of the M arms -->
+  <circle cx="397" cy="390" r="29" fill="#EAE5D8"/>
+  <circle cx="627" cy="390" r="29" fill="#EAE5D8"/>
+
+  <!-- Play button badge: dark ring + orange circle -->
+  <circle cx="800" cy="800" r="128" fill="#14142B"/>
+  <circle cx="800" cy="800" r="108" fill="#E8603C"/>
+  <!-- Play triangle -->
+  <polygon points="778,758 778,842 858,800" fill="#F5F0E8"/>
+</svg>
