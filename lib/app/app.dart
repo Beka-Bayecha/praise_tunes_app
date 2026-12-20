@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import 'localized_text.dart' hide Text;
 import 'theme.dart';
@@ -14,16 +13,11 @@ class PraiseTunesApp extends StatefulWidget {
   const PraiseTunesApp({
     this.audioService,
     this.audioServiceFuture,
-    this.splashController,
     super.key,
   });
 
   final MusicPlayerService? audioService;
   final Future<MusicPlayerService>? audioServiceFuture;
-
-  /// Pre-built WebViewController from [StartupSplash.prepare], already loading
-  /// the animated SVG before [runApp] was called.
-  final WebViewController? splashController;
 
   @override
   State<PraiseTunesApp> createState() => _PraiseTunesAppState();
@@ -116,7 +110,6 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
                 ).copyWith(disableAnimations: !_appearance.animationsEnabled),
                 child: StartupSplash(
                   key: const ValueKey('startup-splash'),
-                  prebuiltController: widget.splashController,
                   canDismiss:
                       audioSnapshot.connectionState == ConnectionState.done,
                   onDismissed: _dismissStartupSplash,

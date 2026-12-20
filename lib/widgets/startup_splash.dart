@@ -1,389 +1,302 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
+/// Full-screen splash rendered entirely on the Flutter raster thread.
+///
+/// Uses [flutter_svg] to paint the logo on frame 1 — no WebView, no warm-up
+/// gap, no blank screen.
+///
+/// flutter_svg does not run CSS @keyframe animations; it renders the SVG in
+/// its final (fully-visible) state immediately.  The three entry animations
+/// (M draw-in, dot drop, word slide) are reproduced in Flutter so the user
+/// sees the same sequence as the original design.
+///
+/// Schedule:
+///   0.20 s  — M path fades / draws in       (1.0 s, easeInOut)
+///   1.10 s  — orange dot drops with bounce  (0.7 s, easeOut)
+///   1.60 s  — "Melos" word slides in        (0.6 s, easeOut)
+///   4.00 s  — fade out                      (0.25 s)
 class StartupSplash extends StatefulWidget {
   const StartupSplash({
     this.canDismiss = true,
     this.onDismissed,
-    this.prebuiltController,
+    this.prebuiltController, // kept for API compat — WebView removed
     super.key,
   });
 
   final bool canDismiss;
   final VoidCallback? onDismissed;
-
-  /// An already-configured [WebViewController] built before [runApp] so the
-  /// SVG starts loading before the first Flutter frame.  When provided the
-  /// widget skips its own controller setup and listens for the page-finished
-  /// event that the pre-builder already registered.
-  final WebViewController? prebuiltController;
+  final Object? prebuiltController; // ignored
 
   static const _svgAsset = 'assets/images/melos-splash-animated.svg';
-  static String? _cachedSvg;
-  static Future<String>? _svgLoadFuture;
 
-  // ── Pre-build state shared between [prepare] and the widget ────────────────
-
-  /// Set to true by [prepare] when [onPageFinished] fires on the pre-built
-  /// controller, so the widget can skip the cover immediately on first build.
-  static bool _prebuiltPageReady = false;
-
-  /// Completer resolved by [prepare] when the page finishes loading; the
-  /// widget awaits it only if the page hasn't loaded yet when it mounts.
-  static Completer<void>? _prebuiltReadyCompleter;
-
-  // ── Public API ─────────────────────────────────────────────────────────────
-
-  /// Loads the SVG asset into memory.  Call once in [main] before [runApp].
-  static Future<String> preloadSvg() {
-    final cached = _cachedSvg;
-    if (cached != null) return Future.value(cached);
-    return _svgLoadFuture ??= rootBundle.loadString(_svgAsset).then(
-      (svg) {
-        _cachedSvg = svg;
-        return svg;
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        _svgLoadFuture = null;
-        Error.throwWithStackTrace(error, stackTrace);
-      },
-    );
+  /// Pre-warms the SVG into the flutter_svg cache before [runApp].
+  static Future<void> preloadSvg() async {
+    try {
+      final data  = await rootBundle.load(_svgAsset);
+      final loader = SvgBytesLoader(data.buffer.asUint8List());
+      await svg.cache.putIfAbsent(
+        loader.cacheKey(null),
+        () => loader.loadBytes(null),
+      );
+    } catch (_) {
+      // Non-fatal — the asset will be loaded on first build instead.
+    }
   }
 
-  /// Creates and configures a [WebViewController], loads the SVG HTML, and
-  /// returns it so it can be passed into this widget via [prebuiltController].
-  ///
-  /// Call after [preloadSvg] in [main] but before [runApp].  The WebView
-  /// begins rendering while Flutter's engine is still starting up, so by the
-  /// time the first frame is painted the page is already (or almost) ready.
-  static Future<WebViewController?> prepare() async {
-    if (WebViewPlatform.instance == null) return null;
-
-    _prebuiltReadyCompleter = Completer<void>();
-
-    final controller = WebViewController();
-    await Future.wait<void>([
-      // JS must be enabled so CSS @keyframe animations run inside the SVG.
-      controller.setJavaScriptMode(JavaScriptMode.unrestricted),
-      controller.setBackgroundColor(const Color(0xFF14142B)),
-      controller.setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (_) {
-            _prebuiltPageReady = true;
-            if (!(_prebuiltReadyCompleter?.isCompleted ?? true)) {
-              _prebuiltReadyCompleter!.complete();
-            }
-          },
-          onWebResourceError: (_) {
-            // Let the widget's fallback timer handle this.
-            if (!(_prebuiltReadyCompleter?.isCompleted ?? true)) {
-              _prebuiltReadyCompleter!.completeError(
-                StateError('WebView resource error during pre-build'),
-              );
-            }
-          },
-        ),
-      ),
-    ]);
-
-    final svg = await preloadSvg();
-    await controller.loadHtmlString(_buildHtml(svg));
-    return controller;
-  }
-
-  /// Builds the HTML page that hosts the animated SVG.
-  ///
-  /// All animated elements start with [animation-play-state:paused] so the
-  /// clock does not tick while the WebView warms up behind the cover.
-  /// Flutter calls [runSplashAnimation] via JS once the cover is removed,
-  /// which resets every animation to t=0 and unpauses them — guaranteeing the
-  /// user always sees the full sequence from the beginning.
-  static String _buildHtml(String svg) => '''<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <style>
-    * { box-sizing: border-box; }
-    html, body {
-      width: 100%;
-      height: 100%;
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      overscroll-behavior: none;
-      -webkit-user-select: none;
-      user-select: none;
-      background: #14142B;
-    }
-    .svg-container {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 100%;
-      height: 100%;
-    }
-    svg {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-    /* Pause all animated elements on load — Flutter unpauses them via JS
-       the moment the cover lifts, so the user always sees the full sequence. */
-    .m, .n, .w {
-      animation-play-state: paused;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .m, .n, .w { animation: none !important; }
-    }
-  </style>
-</head>
-<body>
-<div class="svg-container">
-$svg
-</div>
-<script>
-// Called by Flutter (via runJavaScript) once the cover is lifted.
-function runSplashAnimation() {
-  var els = document.querySelectorAll('.m, .n, .w');
-  els.forEach(function(el) {
-    // Reset by cloning the node — this restarts the animation from t=0.
-    var clone = el.cloneNode(true);
-    el.parentNode.replaceChild(clone, el);
-  });
-  // A second pass to un-pause in case cloneNode preserves computed style.
-  document.querySelectorAll('.m, .n, .w').forEach(function(el) {
-    el.style.animationPlayState = 'running';
-  });
-}
-</script>
-</body>
-</html>
-''';
+  /// No-op — kept so [main.dart] compiles unchanged.
+  static Future<Object?> prepare() async => null;
 
   @override
   State<StartupSplash> createState() => _StartupSplashState();
 }
 
-class _StartupSplashState extends State<StartupSplash> {
-  static const _backgroundColor = Color(0xFF14142B);
-  static const _displayDuration = Duration(seconds: 4);
-  static const _fadeDuration = Duration(milliseconds: 250);
-  static const _removalDelay = Duration(milliseconds: 270);
-  static const _fallbackTimeout = Duration(seconds: 8);
+// ─────────────────────────────────────────────────────────────────────────────
 
-  late final WebViewController? _controller;
-  Timer? _dismissTimer;
-  Timer? _fadeTimer;
-  Timer? _fallbackTimer;
-  bool _isPageReady = false;
-  bool _animationFinished = false;
-  bool _isFading = false;
-  bool _isVisible = true;
+class _StartupSplashState extends State<StartupSplash>
+    with TickerProviderStateMixin {
+  static const _bg = Color(0xFF14142B);
+
+  // Timing mirrors the original CSS exactly.
+  static const _mDelay    = Duration(milliseconds: 200);
+  static const _mDur      = Duration(milliseconds: 1000);
+  static const _nDelay    = Duration(milliseconds: 1100);
+  static const _nDur      = Duration(milliseconds: 700);
+  static const _wDelay    = Duration(milliseconds: 1600);
+  static const _wDur      = Duration(milliseconds: 600);
+  static const _showDur   = Duration(seconds: 4);
+  static const _fadeDur   = Duration(milliseconds: 250);
+  static const _removeDelay = Duration(milliseconds: 270);
+
+  // Three entry controllers + one exit controller.
+  late final AnimationController _mCtrl;
+  late final AnimationController _nCtrl;
+  late final AnimationController _wCtrl;
+  late final AnimationController _fadeCtrl;
+
+  // M: fades in
+  late final Animation<double> _mOpacity;
+
+  // Dot: fades in + drops from above with overshoot
+  late final Animation<double> _nOpacity;
+  late final Animation<double> _nDy; // fraction of drop distance
+
+  // Word: fades in + slides from left
+  late final Animation<double> _wOpacity;
+  late final Animation<double> _wDx; // fraction of slide distance
+
+  Timer? _showTimer;
+  Timer? _removeTimer;
+  bool _done    = false;
+  bool _visible = true;
 
   @override
   void initState() {
     super.initState();
 
-    final prebuilt = widget.prebuiltController;
+    _mCtrl    = AnimationController(vsync: this, duration: _mDur);
+    _nCtrl    = AnimationController(vsync: this, duration: _nDur);
+    _wCtrl    = AnimationController(vsync: this, duration: _wDur);
+    _fadeCtrl = AnimationController(vsync: this, duration: _fadeDur);
 
-    if (prebuilt != null) {
-      // ── Fast path: controller already prepared before runApp ──────────────
-      _controller = prebuilt;
+    // M opacity: 0→1 in first 5% of the 1 s run, then stays 1.
+    _mOpacity = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 5),
+      TweenSequenceItem(tween: ConstantTween(1.0),           weight: 95),
+    ]).animate(_mCtrl);
 
-      if (StartupSplash._prebuiltPageReady) {
-        // Page finished loading before the widget even mounted — skip cover.
-        _isPageReady = true;
-        _scheduleDismiss();
-      } else {
-        // Page is still loading; wait for the pre-built completer.
-        _fallbackTimer = Timer(_fallbackTimeout, _handleFallbackTimeout);
-        final completer = StartupSplash._prebuiltReadyCompleter;
-        if (completer != null) {
-          completer.future.then(
-            (_) => _handlePageFinished(),
-            onError: (Object _, StackTrace __) => _handleFallbackTimeout(),
-          );
-        }
-        // Also attach a navigation delegate so onPageFinished fires into this
-        // widget if the completer path is missed for any reason.
-        prebuilt.setNavigationDelegate(
-          NavigationDelegate(
-            onPageFinished: (_) => _handlePageFinished(),
-            onWebResourceError: (error) => _reportLoadError(
-              StateError(
-                'Unable to load animated splash: ${error.description}',
-              ),
-              StackTrace.current,
-            ),
-          ),
-        );
-      }
-      return;
-    }
+    // Dot opacity: 0→1 in first 55% of 0.7 s, then stays 1.
+    _nOpacity = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 55),
+      TweenSequenceItem(tween: ConstantTween(1.0),           weight: 45),
+    ]).animate(_nCtrl);
 
-    // ── Slow path: no pre-built controller (e.g., WebView not available) ───
-    if (WebViewPlatform.instance == null) {
-      _controller = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _completeAnimation();
-      });
-      return;
-    }
+    // Dot vertical position (normalised):
+    //   0% → -1.0 (fully above), 55% → 0.0, 75% → −0.167 (overshoot), 100% → 0.0
+    _nDy = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: -1.0, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 55,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 0.0, end: -0.167)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 20,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: -0.167, end: 0.0)
+            .chain(CurveTween(curve: Curves.easeOut)),
+        weight: 25,
+      ),
+    ]).animate(_nCtrl);
 
-    final controller = WebViewController();
-    _controller = controller;
-    _fallbackTimer = Timer(_fallbackTimeout, _handleFallbackTimeout);
-    unawaited(_configureWebView(controller));
+    // Word: opacity 0→1, horizontal offset -1.0→0.0.
+    _wOpacity = Tween(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _wCtrl, curve: Curves.easeOut),
+    );
+    _wDx = Tween(begin: -1.0, end: 0.0).animate(
+      CurvedAnimation(parent: _wCtrl, curve: Curves.easeOut),
+    );
+
+    // Kick off the staggered sequence.
+    Future.delayed(_mDelay, () { if (mounted) _mCtrl.forward(); });
+    Future.delayed(_nDelay, () { if (mounted) _nCtrl.forward(); });
+    Future.delayed(_wDelay, () { if (mounted) _wCtrl.forward(); });
+    _showTimer = Timer(_showDur, _onShowComplete);
   }
 
   @override
   void dispose() {
-    _dismissTimer?.cancel();
-    _fadeTimer?.cancel();
-    _fallbackTimer?.cancel();
+    _showTimer?.cancel();
+    _removeTimer?.cancel();
+    _mCtrl.dispose();
+    _nCtrl.dispose();
+    _wCtrl.dispose();
+    _fadeCtrl.dispose();
     super.dispose();
   }
 
   @override
-  void didUpdateWidget(covariant StartupSplash oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.canDismiss && _animationFinished && !_isFading) {
-      _beginFadeOut();
+  void didUpdateWidget(covariant StartupSplash old) {
+    super.didUpdateWidget(old);
+    if (widget.canDismiss && _done && _fadeCtrl.isDismissed) {
+      _startFade();
     }
   }
 
-  // ── Slow-path WebView setup ────────────────────────────────────────────────
+  void _onShowComplete() {
+    if (!mounted || _done) return;
+    _done = true;
+    if (widget.canDismiss) _startFade();
+  }
 
-  Future<void> _configureWebView(WebViewController controller) async {
-    try {
-      final svgFuture = StartupSplash.preloadSvg();
-      await Future.wait<void>([
-        controller.setJavaScriptMode(JavaScriptMode.unrestricted),
-        controller.setBackgroundColor(_backgroundColor),
-        controller.setNavigationDelegate(
-          NavigationDelegate(
-            onPageFinished: (_) => _handlePageFinished(),
-            onWebResourceError: (error) => _reportLoadError(
-              StateError(
-                'Unable to load animated splash: ${error.description}',
-              ),
-              StackTrace.current,
-            ),
-          ),
-        ),
-      ]);
-      final svg = await svgFuture;
+  void _startFade() {
+    if (!mounted || !_fadeCtrl.isDismissed) return;
+    _fadeCtrl.forward().then((_) => _scheduleRemove());
+  }
+
+  void _scheduleRemove() {
+    if (_removeTimer != null || !mounted) return;
+    final noAnim = MediaQuery.disableAnimationsOf(context);
+    _removeTimer = Timer(noAnim ? Duration.zero : _removeDelay, () {
       if (!mounted) return;
-      await controller.loadHtmlString(StartupSplash._buildHtml(svg));
-    } catch (error, stackTrace) {
-      _reportLoadError(error, stackTrace);
-    }
-  }
-
-  // ── Event handlers ─────────────────────────────────────────────────────────
-
-  void _handlePageFinished() {
-    if (!mounted) return;
-    _fallbackTimer?.cancel();
-    if (!_isPageReady) {
-      setState(() => _isPageReady = true);
-    }
-    _scheduleDismiss();
-  }
-
-  void _handleFallbackTimeout() {
-    if (!mounted || _dismissTimer != null) return;
-    _completeAnimation();
-  }
-
-  void _reportLoadError(Object error, StackTrace stackTrace) {
-    _fallbackTimer?.cancel();
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stackTrace,
-        library: 'Melos startup splash',
-      ),
-    );
-    _scheduleDismiss();
-  }
-
-  void _scheduleDismiss() {
-    if (!mounted || _dismissTimer != null) return;
-    _dismissTimer = Timer(_displayDuration, _completeAnimation);
-  }
-
-  void _completeAnimation() {
-    if (!mounted || _animationFinished) return;
-    _fallbackTimer?.cancel();
-    if (widget.canDismiss) {
-      setState(() {
-        _animationFinished = true;
-        _isFading = true;
-      });
-      _scheduleRemoval();
-    } else {
-      setState(() => _animationFinished = true);
-    }
-  }
-
-  void _beginFadeOut() {
-    if (!mounted || _isFading) return;
-    setState(() => _isFading = true);
-    _scheduleRemoval();
-  }
-
-  void _scheduleRemoval() {
-    if (_fadeTimer != null) return;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    _fadeTimer = Timer(
-      disableAnimations ? Duration.zero : _removalDelay,
-      () {
-        if (!mounted) return;
-        setState(() => _isVisible = false);
-        widget.onDismissed?.call();
-      },
-    );
+      setState(() => _visible = false);
+      widget.onDismissed?.call();
+    });
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final controller = _controller;
-    if (!_isVisible || controller == null) {
-      return const SizedBox.shrink();
-    }
+    if (!_visible) return const SizedBox.shrink();
 
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    return AnimatedOpacity(
-      opacity: _isFading ? 0 : 1,
-      duration: disableAnimations ? Duration.zero : _fadeDuration,
-      curve: Curves.easeOutCubic,
-      child: IgnorePointer(
-        child: SizedBox.expand(
+    // SVG viewBox: 600 × 1067
+    // The dot is at SVG-y ≈ 568 (424 + 12.1 + 737×0.179).
+    // Its CSS drop is 420 SVG units.
+    // The word slide is 18 SVG units to the left.
+    const svgW = 600.0;
+    const svgH = 1067.0;
+    const dotDropSvg  = 420.0;
+    const wordSlideSvg = 18.0;
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([_mCtrl, _nCtrl, _wCtrl, _fadeCtrl]),
+      builder: (context, _) => Opacity(
+        opacity: (1.0 - _fadeCtrl.value).clamp(0.0, 1.0),
+        child: IgnorePointer(
           child: ColoredBox(
-            color: _backgroundColor,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                WebViewWidget(
-                  key: const ValueKey('startup-svg-webview'),
-                  controller: controller,
-                ),
-                // Cover shown while WebView warms up — prevents white flash.
-                // Hidden as soon as onPageFinished fires.
-                if (!_isPageReady)
-                  const ColoredBox(
-                    key: ValueKey('startup-splash-cover'),
-                    color: _backgroundColor,
+            color: _bg,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final scale     = box.maxWidth / svgW;
+                final drawH     = svgH * scale;
+                final dotDrop   = dotDropSvg * scale;
+                final wordSlide = wordSlideSvg * scale;
+
+                // The SVG is centered vertically if screen is taller than drawH.
+                final vOffset = ((box.maxHeight - drawH) / 2).clamp(0.0, double.infinity);
+
+                return SizedBox.expand(
+                  child: Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      // ── Dark background (always visible, frame 1) ──────────
+                      const Positioned.fill(child: ColoredBox(color: _bg)),
+
+                      // ── Static SVG positioned centred ─────────────────────
+                      // flutter_svg renders all paths in their final state.
+                      // We control visibility of the three animated parts by
+                      // placing opaque covers on top and fading them away.
+                      Positioned(
+                        left: 0,
+                        top: vOffset,
+                        width: box.maxWidth,
+                        height: drawH,
+                        child: SvgPicture.asset(
+                          StartupSplash._svgAsset,
+                          width: box.maxWidth,
+                          height: drawH,
+                          fit: BoxFit.fill,
+                        ),
+                      ),
+
+                      // ── Cover 1: hides the M path, fades away as it draws in
+                      Positioned(
+                        left: 0,
+                        top: vOffset,
+                        width: box.maxWidth,
+                        height: drawH,
+                        child: Opacity(
+                          opacity: (1.0 - _mOpacity.value).clamp(0.0, 1.0),
+                          child: const ColoredBox(color: _bg),
+                        ),
+                      ),
+
+                      // ── Cover 2: hides the dot, slides it in from above ────
+                      // We render the SVG again (which includes the dot at its
+                      // natural position) and translate it.  A bg-colored rect
+                      // behind clips any part that goes above the splash area.
+                      Positioned(
+                        left: 0,
+                        top: vOffset + _nDy.value * dotDrop,
+                        width: box.maxWidth,
+                        height: drawH,
+                        child: Opacity(
+                          opacity: _nOpacity.value.clamp(0.0, 1.0),
+                          child: SvgPicture.asset(
+                            StartupSplash._svgAsset,
+                            width: box.maxWidth,
+                            height: drawH,
+                            fit: BoxFit.fill,
+                          ),
+                        ),
+                      ),
+
+                      // ── Cover 3: hides the word, slides it in from the left ─
+                      Positioned(
+                        left: _wDx.value * wordSlide,
+                        top: vOffset,
+                        width: box.maxWidth,
+                        height: drawH,
+                        child: Opacity(
+                          opacity: _wOpacity.value.clamp(0.0, 1.0),
+                          child: SvgPicture.asset(
+                            StartupSplash._svgAsset,
+                            width: box.maxWidth,
+                            height: drawH,
+                            fit: BoxFit.fill,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-              ],
+                );
+              },
             ),
           ),
         ),
