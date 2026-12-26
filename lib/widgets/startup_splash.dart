@@ -30,9 +30,9 @@ class _StartupSplashState extends State<StartupSplash>
   static const _cream = Color(0xFFF5F1E6);
   static const _muted = Color(0xFFB4B2A9);
 
-  static const _introDuration = Duration(milliseconds: 520);
-  static const _minVisibleDuration = Duration(milliseconds: 700);
-  static const _fadeDuration = Duration(milliseconds: 220);
+  static const _introDuration = Duration(milliseconds: 380);
+  static const _minVisibleDuration = Duration(milliseconds: 550);
+  static const _fadeDuration = Duration(milliseconds: 200);
 
   late final AnimationController _controller;
   late final Animation<double> _scaleAnim;
@@ -49,20 +49,17 @@ class _StartupSplashState extends State<StartupSplash>
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this, duration: _introDuration);
-    _scaleAnim = Tween<double>(begin: 0.86, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
+    _scaleAnim = Tween<double>(begin: 0.94, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
     );
-    _contentOpacity = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
-    );
+    _contentOpacity = Tween<double>(begin: 1.0, end: 1.0).animate(_controller);
     _textSlide = Tween<Offset>(
-      begin: const Offset(0, 0.25),
+      begin: const Offset(0, 0.16),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _controller,
-        curve: const Interval(0.15, 1.0, curve: Curves.easeOutCubic),
+        curve: const Interval(0.0, 0.85, curve: Curves.easeOutCubic),
       ),
     );
 
