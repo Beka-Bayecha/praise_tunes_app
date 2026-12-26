@@ -373,9 +373,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: SizedBox(
               width: artworkSize,
               height: artworkSize,
-              child: Image.asset(
-                'assets/images/melos_app_icon.png',
-                fit: BoxFit.cover,
+              child: ColoredBox(
+                color: Color.lerp(albumColor, Colors.black, 0.45)!,
               ),
             ),
           ),

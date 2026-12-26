@@ -52,7 +52,6 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -67,9 +66,6 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
-  assets:
-    - assets/images/
-
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
@@ -105,23 +101,3 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
-
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: assets/images/melos_app_icon.png
-  adaptive_icon_background: "#14142B"
-  adaptive_icon_foreground: assets/images/melos_icon_foreground.png
-  remove_alpha_ios: true
-  web:
-    generate: true
-    image_path: assets/images/melos_app_icon.png
-    background_color: "#14142B"
-    theme_color: "#E8603C"
-  windows:
-    generate: true
-    image_path: assets/images/melos_app_icon.png
-    icon_size: 48
-  macos:
-    generate: true
-    image_path: assets/images/melos_app_icon.png

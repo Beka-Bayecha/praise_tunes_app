@@ -203,20 +203,19 @@ void main() {
     service.dispose();
   });
 
-  testWidgets('Melos app loads', (WidgetTester tester) async {
+  testWidgets('Melos app loads directly without a splash delay', (
+    WidgetTester tester,
+  ) async {
     final serviceFuture = Completer<MusicPlayerService>();
     await tester.pumpWidget(
       PraiseTunesApp(audioServiceFuture: serviceFuture.future),
     );
     await tester.pump();
-    await tester.pump();
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-    expect(_webViewPlatform.loadedHtml, contains('@keyframes d'));
-    expect(_webViewPlatform.loadedHtml, contains('class="m"'));
-    expect(_webViewPlatform.loadedHtml, contains('class="n"'));
-    expect(_webViewPlatform.loadedHtml, contains('class="w"'));
-    expect(find.text('My Music'), findsNothing);
+    expect(find.byKey(const ValueKey('startup-splash')), findsNothing);
+    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
     expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
+    expect(find.text('My Music'), findsNothing);
+
     serviceFuture.complete(_SwipeRecordingMusicPlayerService());
     await tester.pump();
     await _pumpApp(tester);
@@ -224,68 +223,6 @@ void main() {
     expect(find.text('Tracks'), findsOneWidget);
     expect(find.text('Melos'), findsWidgets);
     expect(find.text('Your collection, all in one place.'), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 3400));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
-  });
-
-  testWidgets('startup splash plays for 4 seconds from visibility and waits for services', (
-    WidgetTester tester,
-  ) async {
-    _webViewPlatform.deferPageFinished = true;
-    final serviceFuture = Completer<MusicPlayerService>();
-    await tester.pumpWidget(
-      PraiseTunesApp(audioServiceFuture: serviceFuture.future),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-    expect(find.byKey(const ValueKey('startup-splash-cover')), findsOneWidget);
-
-    // Timer must not start before the SVG becomes visible.
-    await tester.pump(const Duration(milliseconds: 1000));
-    expect(find.byKey(const ValueKey('startup-splash-cover')), findsOneWidget);
-
-    _webViewPlatform.navigationDelegate?.onPageFinished?.call('about:blank');
-    await tester.pump();
-    expect(find.byKey(const ValueKey('startup-splash-cover')), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 3900));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-
-    serviceFuture.complete(_SwipeRecordingMusicPlayerService());
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
-    expect(find.text('My Music'), findsWidgets);
-  });
-
-  testWidgets('startup splash falls back cleanly if WebView never finishes loading', (
-    WidgetTester tester,
-  ) async {
-    _webViewPlatform.deferPageFinished = true;
-    final serviceFuture = Completer<MusicPlayerService>()
-      ..complete(_SwipeRecordingMusicPlayerService());
-    await tester.pumpWidget(
-      PraiseTunesApp(audioServiceFuture: serviceFuture.future),
-    );
-    await tester.pump();
-    await tester.pump();
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsOneWidget);
-
-    await tester.pump(const Duration(milliseconds: 8100));
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
-    expect(find.text('My Music'), findsWidgets);
   });
 
   testWidgets('light mode can be toggled from appearance settings', (
@@ -347,7 +284,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('missing song artwork uses the circular app icon', (
+  testWidgets('missing song artwork uses a circular fallback without logo assets', (
     WidgetTester tester,
   ) async {
     final song = Song(
@@ -365,15 +302,7 @@ void main() {
 
     expect(find.byType(ClipOval), findsOneWidget);
     expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
-    expect(
-      find.byWidgetPredicate((widget) {
-        if (widget is! Image) return false;
-        final image = widget.image;
-        return image is AssetImage &&
-            image.assetName == 'assets/images/melos_app_icon.png';
-      }),
-      findsOneWidget,
-    );
+    expect(find.byType(Image), findsNothing);
   });
 
   testWidgets('vertical player drags adjust volume without scrolling', (
@@ -639,9 +568,7 @@ void main() {
   testWidgets('Albums displays album metadata for local tracks', (
     WidgetTester tester,
   ) async {
-    final artworkPath = File('assets/images/melos_app_icon.png')
-        .absolute
-        .path;
+    final artworkPath = File('test/fake_album_art.png').absolute.path;
     SharedPreferences.setMockInitialValues({
       'saved_praise_tunes_songs': jsonEncode([
         {
@@ -860,7 +787,7 @@ void main() {
     final appearance = AppAppearance();
     addTearDown(appearance.dispose);
     await appearance.setWallpaperPath(
-      File('assets/images/melos_app_icon.png').absolute.path,
+      File('test/fake_wallpaper.png').absolute.path,
     );
 
     await tester.pumpWidget(

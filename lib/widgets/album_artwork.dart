@@ -43,9 +43,14 @@ class AlbumArtwork extends StatelessWidget {
     final hasThumbnail = artworkUrl?.isNotEmpty == true || artworkFile != null;
     final isCircular = circular || !hasThumbnail;
     final showDecorations = hasThumbnail && !isCircular;
-    Widget fallbackArtwork() => Image.asset(
-      'assets/images/melos_app_icon.png',
-      fit: BoxFit.cover,
+    Widget fallbackArtwork() => DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: palette,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
     );
     Widget circularFallbackArtwork() => ClipOval(child: fallbackArtwork());
     final artwork = Stack(

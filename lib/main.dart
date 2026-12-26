@@ -8,11 +8,19 @@ import 'app/app.dart';
 import 'config/supabase_config.dart';
 import 'services/audio_service.dart';
 
-Future<MusicPlayerService> _initializeServices() async {
-  await Supabase.initialize(
-    url: SupabaseConfig.projectUrl,
-    publishableKey: SupabaseConfig.publishableKey,
-  );
+Future<void> _initializeSupabase() async {
+  try {
+    await Supabase.initialize(
+      url: SupabaseConfig.projectUrl,
+      publishableKey: SupabaseConfig.publishableKey,
+    );
+  } catch (error) {
+    debugPrint('Supabase initialization failed: $error');
+  }
+}
+
+Future<MusicPlayerService> _initializeServices() {
+  unawaited(_initializeSupabase());
 
   return audio.AudioService.init<MusicPlayerService>(
     builder: MusicPlayerService.new,
@@ -28,22 +36,12 @@ Future<MusicPlayerService> _initializeServices() async {
   );
 }
 
-Future<MusicPlayerService> _initializeServicesAfterFirstFrame() {
-  final completer = Completer<MusicPlayerService>();
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    _initializeServices().then(
-      completer.complete,
-      onError: completer.completeError,
-    );
-  });
-  return completer.future;
-}
-
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  final audioServiceFuture = _initializeServices();
   runApp(
     PraiseTunesApp(
-      audioServiceFuture: _initializeServicesAfterFirstFrame(),
+      audioServiceFuture: audioServiceFuture,
     ),
   );
 }

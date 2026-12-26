@@ -126,7 +126,7 @@ class ReminderService {
     timezone.setLocalLocation(timezone.getLocation(localTimezone.identifier));
     await _notifications.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('@drawable/ic_notification_music'),
       ),
     );
   }

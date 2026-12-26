@@ -93,17 +93,9 @@ class _StartupSplashState extends State<StartupSplash>
       builder: (context, _) => Opacity(
         opacity: _fadeAnim.value,
         child: IgnorePointer(
-          child: ColoredBox(
+          child: const ColoredBox(
             color: _bg,
-            child: SizedBox.expand(
-              child: Center(
-                child: Image.asset(
-                  'assets/images/melos_app_icon.png',
-                  width: 160,
-                  height: 160,
-                ),
-              ),
-            ),
+            child: SizedBox.expand(),
           ),
         ),
       ),

@@ -7,7 +7,6 @@ import 'localized_text.dart' hide Text;
 import 'theme.dart';
 import '../screens/home_screen.dart';
 import '../services/audio_service.dart';
-import '../widgets/startup_splash.dart';
 
 class PraiseTunesApp extends StatefulWidget {
   const PraiseTunesApp({
@@ -26,7 +25,6 @@ class PraiseTunesApp extends StatefulWidget {
 class _PraiseTunesAppState extends State<PraiseTunesApp> {
   late final AppAppearance _appearance;
   late final Future<MusicPlayerService?> _audioServiceFuture;
-  bool _startupSplashDismissed = false;
 
   @override
   void initState() {
@@ -103,18 +101,6 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
                 child: child ?? const SizedBox.shrink(),
               ),
             ),
-            if (!_startupSplashDismissed)
-              MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: !_appearance.animationsEnabled),
-                child: StartupSplash(
-                  key: const ValueKey('startup-splash'),
-                  canDismiss:
-                      audioSnapshot.connectionState == ConnectionState.done,
-                  onDismissed: _dismissStartupSplash,
-                ),
-              ),
           ],
         ),
         home: _buildHome(audioSnapshot),
@@ -133,10 +119,6 @@ class _PraiseTunesAppState extends State<PraiseTunesApp> {
       appearance: _appearance,
       audioService: audioSnapshot.data ?? widget.audioService,
     );
-  }
-
-  void _dismissStartupSplash() {
-    if (mounted) setState(() => _startupSplashDismissed = true);
   }
 }
 
