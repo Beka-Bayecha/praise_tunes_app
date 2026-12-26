@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:just_audio/just_audio.dart';
 
@@ -373,8 +374,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             child: SizedBox(
               width: artworkSize,
               height: artworkSize,
-              child: ColoredBox(
-                color: Color.lerp(albumColor, Colors.black, 0.45)!,
+              child: SvgPicture.asset(
+                'assets/images/melos-icon-square.svg',
+                fit: BoxFit.cover,
               ),
             ),
           ),

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../models/song.dart';
@@ -43,14 +44,9 @@ class AlbumArtwork extends StatelessWidget {
     final hasThumbnail = artworkUrl?.isNotEmpty == true || artworkFile != null;
     final isCircular = circular || !hasThumbnail;
     final showDecorations = hasThumbnail && !isCircular;
-    Widget fallbackArtwork() => DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: palette,
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
+    Widget fallbackArtwork() => SvgPicture.asset(
+      'assets/images/melos-icon-square.svg',
+      fit: BoxFit.cover,
     );
     Widget circularFallbackArtwork() => ClipOval(child: fallbackArtwork());
     final artwork = Stack(

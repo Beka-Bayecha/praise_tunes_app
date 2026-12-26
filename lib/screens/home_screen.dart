@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -2506,6 +2507,26 @@ class _HomeScreenState extends State<HomeScreen> {
               title: _selectedTab == 0
                   ? Row(
                       children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.primary.withValues(alpha: 0.25),
+                                blurRadius: 14,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: SvgPicture.asset(
+                            'assets/images/melos-icon.svg',
+                            width: 40,
+                            height: 40,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
                         Expanded(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,

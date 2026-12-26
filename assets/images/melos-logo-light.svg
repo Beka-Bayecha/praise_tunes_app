@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 260" width="1360" height="520">
+<rect width="680" height="260" fill="#FFFFFF"/>
+<g transform="translate(150,40)">
+<rect width="180" height="180" rx="52" fill="#14152D"/>
+<circle cx="90" cy="90" r="68" fill="#F5F1E6"/>
+<circle cx="90" cy="90" r="57" fill="none" stroke="#14152D" stroke-width="1.5" opacity="0.18"/>
+<circle cx="90" cy="90" r="48" fill="none" stroke="#14152D" stroke-width="1.5" opacity="0.18"/>
+<circle cx="90" cy="90" r="34" fill="#14152D"/>
+<path d="M75 105 L75 78 L90 95 L105 78 L105 105" fill="none" stroke="#F5F1E6" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="138" r="21" fill="#FF6B4C" stroke="#14152D" stroke-width="5"/>
+<polygon points="132,127 132,149 149,138" fill="#F5F1E6"/>
+</g>
+<text x="370" y="128" font-family="Inter, Helvetica, Arial, sans-serif" font-size="60" font-weight="500" letter-spacing="0.5" fill="#14152D">Melos</text>
+<text x="372" y="162" font-family="Inter, Helvetica, Arial, sans-serif" font-size="14" letter-spacing="3" fill="#5F5E5A">Music player</text>
+</svg>

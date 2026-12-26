@@ -1,11 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Full-screen splash that shows the Melos icon on a dark background.
+/// Fast, modern branded launch overlay rendered with the vector Melos icon.
 ///
-/// The icon appears on the very first frame (no WebView, no animation delay).
-/// After 4 seconds it fades out and [onDismissed] is called.
+/// Renders immediately on the first frame (no WebView overhead) and dismisses
+/// automatically after a brief animation once [canDismiss] is true.
 class StartupSplash extends StatefulWidget {
   const StartupSplash({
     this.canDismiss = true,
@@ -16,9 +17,7 @@ class StartupSplash extends StatefulWidget {
   final bool canDismiss;
   final VoidCallback? onDismissed;
 
-  /// No-op stubs kept so call-sites in main.dart compile unchanged.
-  static Future<void> preloadSvg() async {}
-  static Future<Object?> prepare() async => null;
+  static const iconAsset = 'assets/images/melos-icon.svg';
 
   @override
   State<StartupSplash> createState() => _StartupSplashState();
@@ -26,61 +25,81 @@ class StartupSplash extends StatefulWidget {
 
 class _StartupSplashState extends State<StartupSplash>
     with SingleTickerProviderStateMixin {
-  static const _bg           = Color(0xFF14142B);
-  static const _showDuration = Duration(seconds: 4);
-  static const _fadeDuration = Duration(milliseconds: 300);
-  static const _removeDelay  = Duration(milliseconds: 320);
+  static const _bg = Color(0xFF14152D);
+  static const _coral = Color(0xFFFF6B4C);
+  static const _cream = Color(0xFFF5F1E6);
+  static const _muted = Color(0xFFB4B2A9);
 
-  late final AnimationController _fadeCtrl;
-  late final Animation<double>   _fadeAnim;
+  static const _introDuration = Duration(milliseconds: 520);
+  static const _minVisibleDuration = Duration(milliseconds: 700);
+  static const _fadeDuration = Duration(milliseconds: 220);
 
-  Timer? _showTimer;
+  late final AnimationController _controller;
+  late final Animation<double> _scaleAnim;
+  late final Animation<double> _contentOpacity;
+  late final Animation<Offset> _textSlide;
+
+  Timer? _minTimer;
   Timer? _removeTimer;
-  bool   _done    = false;
-  bool   _visible = true;
+  bool _readyToDismiss = false;
+  bool _isFading = false;
+  bool _visible = true;
 
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(vsync: this, duration: _fadeDuration);
-    _fadeAnim = Tween(begin: 1.0, end: 0.0).animate(
-      CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    _controller = AnimationController(vsync: this, duration: _introDuration);
+    _scaleAnim = Tween<double>(begin: 0.86, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
     );
-    _showTimer = Timer(_showDuration, _onShowComplete);
+    _contentOpacity = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
+    );
+    _textSlide = Tween<Offset>(
+      begin: const Offset(0, 0.25),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.15, 1.0, curve: Curves.easeOutCubic),
+      ),
+    );
+
+    _controller.forward();
+    _minTimer = Timer(_minVisibleDuration, _onMinTimeElapsed);
   }
 
   @override
   void dispose() {
-    _showTimer?.cancel();
+    _minTimer?.cancel();
     _removeTimer?.cancel();
-    _fadeCtrl.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
   @override
-  void didUpdateWidget(covariant StartupSplash old) {
-    super.didUpdateWidget(old);
-    if (widget.canDismiss && _done && _fadeCtrl.isDismissed) {
-      _startFade();
+  void didUpdateWidget(covariant StartupSplash oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.canDismiss && _readyToDismiss && !_isFading) {
+      _beginFadeOut();
     }
   }
 
-  void _onShowComplete() {
-    if (!mounted || _done) return;
-    _done = true;
-    if (widget.canDismiss) _startFade();
+  void _onMinTimeElapsed() {
+    if (!mounted) return;
+    _readyToDismiss = true;
+    if (widget.canDismiss) _beginFadeOut();
   }
 
-  void _startFade() {
-    if (!mounted || !_fadeCtrl.isDismissed) return;
-    _fadeCtrl.forward().then((_) {
+  void _beginFadeOut() {
+    if (!mounted || _isFading) return;
+    setState(() => _isFading = true);
+    final noAnim = MediaQuery.disableAnimationsOf(context);
+    _removeTimer = Timer(noAnim ? Duration.zero : _fadeDuration, () {
       if (!mounted) return;
-      final noAnim = MediaQuery.disableAnimationsOf(context);
-      _removeTimer = Timer(noAnim ? Duration.zero : _removeDelay, () {
-        if (!mounted) return;
-        setState(() => _visible = false);
-        widget.onDismissed?.call();
-      });
+      setState(() => _visible = false);
+      widget.onDismissed?.call();
     });
   }
 
@@ -88,14 +107,100 @@ class _StartupSplashState extends State<StartupSplash>
   Widget build(BuildContext context) {
     if (!_visible) return const SizedBox.shrink();
 
-    return AnimatedBuilder(
-      animation: _fadeAnim,
-      builder: (context, _) => Opacity(
-        opacity: _fadeAnim.value,
-        child: IgnorePointer(
-          child: const ColoredBox(
-            color: _bg,
-            child: SizedBox.expand(),
+    final noAnim = MediaQuery.disableAnimationsOf(context);
+    return AnimatedOpacity(
+      opacity: _isFading ? 0.0 : 1.0,
+      duration: noAnim ? Duration.zero : _fadeDuration,
+      curve: Curves.easeOutCubic,
+      child: IgnorePointer(
+        child: ColoredBox(
+          color: _bg,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Subtle ambient coral glow behind the icon
+              Center(
+                child: Container(
+                  width: 240,
+                  height: 240,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        _coral.withValues(alpha: 0.22),
+                        _coral.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FadeTransition(
+                      opacity: _contentOpacity,
+                      child: ScaleTransition(
+                        scale: _scaleAnim,
+                        child: Container(
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(32),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _coral.withValues(alpha: 0.28),
+                                blurRadius: 32,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: SvgPicture.asset(
+                            StartupSplash.iconAsset,
+                            key: const ValueKey('startup-splash-logo'),
+                            width: 112,
+                            height: 112,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    FadeTransition(
+                      opacity: _contentOpacity,
+                      child: SlideTransition(
+                        position: _textSlide,
+                        child: const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Melos',
+                              style: TextStyle(
+                                color: _cream,
+                                fontSize: 30,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'MUSIC PLAYER',
+                              style: TextStyle(
+                                color: _muted,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 2.8,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

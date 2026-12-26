@@ -16,6 +16,7 @@ import 'package:app/screens/profile_screen.dart';
 import 'package:app/screens/settings_screen.dart';
 import 'package:app/services/audio_service.dart';
 import 'package:app/widgets/album_artwork.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 late _FakeWebViewPlatform _webViewPlatform;
@@ -203,7 +204,7 @@ void main() {
     service.dispose();
   });
 
-  testWidgets('Melos app loads directly without a splash delay', (
+  testWidgets('Melos app loads with fast vector splash and opens automatically', (
     WidgetTester tester,
   ) async {
     final serviceFuture = Completer<MusicPlayerService>();
@@ -211,14 +212,16 @@ void main() {
       PraiseTunesApp(audioServiceFuture: serviceFuture.future),
     );
     await tester.pump();
-    expect(find.byKey(const ValueKey('startup-splash')), findsNothing);
+    expect(find.byKey(const ValueKey('startup-splash')), findsOneWidget);
+    expect(find.byKey(const ValueKey('startup-splash-logo')), findsOneWidget);
     expect(find.byKey(const ValueKey('startup-svg-webview')), findsNothing);
-    expect(find.byKey(const ValueKey('startup-splash-logo')), findsNothing);
     expect(find.text('My Music'), findsNothing);
 
     serviceFuture.complete(_SwipeRecordingMusicPlayerService());
     await tester.pump();
-    await _pumpApp(tester);
+    await tester.pump(const Duration(milliseconds: 750));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('startup-splash')), findsNothing);
     expect(find.text('My Music'), findsWidgets);
     expect(find.text('Tracks'), findsOneWidget);
     expect(find.text('Melos'), findsWidgets);
@@ -284,7 +287,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('missing song artwork uses a circular fallback without logo assets', (
+  testWidgets('missing song artwork uses the circular vector app icon', (
     WidgetTester tester,
   ) async {
     final song = Song(
@@ -302,7 +305,7 @@ void main() {
 
     expect(find.byType(ClipOval), findsOneWidget);
     expect(find.byIcon(Icons.graphic_eq_rounded), findsNothing);
-    expect(find.byType(Image), findsNothing);
+    expect(find.byType(SvgPicture), findsOneWidget);
   });
 
   testWidgets('vertical player drags adjust volume without scrolling', (
@@ -568,7 +571,9 @@ void main() {
   testWidgets('Albums displays album metadata for local tracks', (
     WidgetTester tester,
   ) async {
-    final artworkPath = File('test/fake_album_art.png').absolute.path;
+    final artworkPath = File('assets/images/melos_app_icon.png')
+        .absolute
+        .path;
     SharedPreferences.setMockInitialValues({
       'saved_praise_tunes_songs': jsonEncode([
         {
@@ -787,7 +792,7 @@ void main() {
     final appearance = AppAppearance();
     addTearDown(appearance.dispose);
     await appearance.setWallpaperPath(
-      File('test/fake_wallpaper.png').absolute.path,
+      File('assets/images/melos_app_icon.png').absolute.path,
     );
 
     await tester.pumpWidget(
